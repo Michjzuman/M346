@@ -1,0 +1,319 @@
+import { inputVector, chooseArena, centerOf, formatTime } from './client-core.mjs';
+import { createTutorial } from './tutorial.mjs';
+const $ = id => document.getElementById(id);
+const canvas = $('world'), ctx = canvas.getContext('2d'), mini = $('minimap').getContext('2d');
+let colors = ['#b5ed72', '#77d8e8', '#b3a0ff', '#ffb27d', '#fa91af', '#f0d96f'];
+let arenas = [], selected = '', color = 0, socket = null, playerId = '', state = null, phase = 'lobby';
+let width = innerWidth, height = innerHeight, camera = { x: 1500, y: 1500, zoom: 1 }, firstFrame = true;
+let pointer = { x: width / 2, y: height / 2, active: false }, lastStateAt = 0, migrationTimer, toastTimer, menuOpen = false;
+let tutorial = null, tutorialAccumulator = 0, localHudAt = 0, demoEnabled = false;
+const positions = new Map(), keys = new Set();
+function setPhase(value) { phase = value; document.body.dataset.phase = value; }
+function storage(key, value) { try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch {} }
+$('nickname').value = storage('player-name') || '';
+color = Math.max(0, Math.min(5, Number(storage('player-color')) || 0));
+function toast(message) { $('toast').textContent = message; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, 4000); }
+async function json(url, options) { const response = await fetch(url, options); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Server nicht erreichbar'); return data; }
+
+function renderColors() {
+  $('colors').replaceChildren();
+  colors.forEach((hex, index) => {
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'color-button' + (index === color ? ' selected' : '');
+    button.style.setProperty('--swatch', hex); button.setAttribute('aria-label', ['Limette', 'Lagune', 'Lavendel', 'Aprikose', 'Koralle', 'Sonne'][index]); button.setAttribute('aria-pressed', index === color);
+    button.onclick = () => { color = index; storage('player-color', color); renderColors(); }; $('colors').append(button);
+  });
+}
+function renderArenas() {
+  const current = arenas.find(a => a.id === selected);
+  if (!current?.online || current.players >= current.capacity) selected = chooseArena(arenas)?.id || '';
+  $('arena-list').replaceChildren();
+  for (const arena of arenas) {
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'arena-card' + (selected === arena.id ? ' selected' : '');
+    button.disabled = !arena.online || arena.players >= arena.capacity; button.style.setProperty('--card-color', arena.color || colors[0]);
+    button.setAttribute('aria-pressed', selected === arena.id);
+    button.innerHTML = '<span class="arena-card-top"><span class="status-dot"></span><span class="card-name"></span><span class="check">✓</span></span><span class="arena-occupancy"></span><span class="arena-meta"></span><span class="arena-bar"><i></i></span>';
+    button.querySelector('.card-name').textContent = arena.name;
+    button.querySelector('.arena-occupancy').append(document.createTextNode(arena.online ? String(arena.players).padStart(2, '0') : '—'));
+    const capacity = document.createElement('small'); capacity.textContent = arena.online ? ' / ' + arena.capacity : ' offline'; button.querySelector('.arena-occupancy').append(capacity);
+    button.querySelector('.arena-meta').textContent = arena.online ? `${arena.bots} Bots · ${arena.players >= arena.capacity ? 'Voll' : 'Beitreten'}` : 'Nicht erreichbar';
+    button.style.setProperty('--load', Math.max(2, arena.players / arena.capacity * 100) + '%');
+    button.onclick = () => { selected = arena.id; renderArenas(); }; $('arena-list').append(button);
+  }
+  if (!arenas.length) { const empty = document.createElement('div'); empty.className = 'loading-card'; empty.textContent = 'Noch keine Arenas konfiguriert.'; $('arena-list').append(empty); }
+  $('play').disabled = !selected;
+  $('server-status').textContent = `${arenas.filter(a => a.online).length} Arenas online`;
+}
+async function refreshArenas() {
+  const data = await json('/api/arenas'); arenas = data.arenas;
+  if (phase === 'lobby') renderArenas();
+  return arenas;
+}
+function disconnect() { const previous = socket; socket = null; previous?.disconnect(); keys.clear(); pointer.active = false; }
+function showLobby() {
+  clearTimeout(migrationTimer); disconnect(); tutorial = null; tutorialAccumulator = 0; state = null; playerId = ''; menuOpen = false; setPhase('lobby');
+  document.body.classList.remove('tutorial'); $('tutorial-panel').hidden = true; $('demo-controls').hidden = !demoEnabled;
+  document.body.classList.remove('playing'); $('lobby').hidden = false; $('hud').hidden = true; $('overlay').hidden = true;
+  refreshArenas().catch(error => { $('lobby-error').textContent = error.message; });
+}
+function connectArena(arena) {
+  disconnect(); tutorial = null; document.body.classList.remove('tutorial'); $('tutorial-panel').hidden = true; $('demo-controls').hidden = !demoEnabled; clearTimeout(migrationTimer); selected = arena.id; state = null; playerId = ''; positions.clear(); firstFrame = true; menuOpen = false;
+  pointer = { x: width / 2, y: height / 2, active: false }; setPhase('connecting');
+  $('lobby').hidden = true; $('hud').hidden = false; $('overlay').hidden = true; document.body.classList.add('playing');
+  $('arena-label').textContent = 'Verbinde mit ' + arena.name; $('mass').textContent = '—'; $('instance-label').textContent = '';
+  document.documentElement.style.setProperty('--arena', arena.color || colors[0]);
+  const connection = io(arena.namespace || '/', { transports: ['websocket'], reconnection: false, forceNew: true, timeout: 5000 }); socket = connection;
+  connection.on('connect', () => connection.emit('join', { name: $('nickname').value.trim() || 'Gast', color }));
+  connection.on('welcome', data => {
+    if (socket !== connection) return;
+    playerId = data.id; firstFrame = true; setPhase('playing'); $('overlay').hidden = true;
+    const info = data.arena; document.documentElement.style.setProperty('--arena', info.color);
+    $('arena-label').textContent = `Arena ${info.colorName}`; $('instance-label').textContent = `Server ${info.instanceId} · ${info.availabilityZone}`;
+  });
+  connection.on('state', data => {
+    if (socket !== connection || !playerId || phase === 'migrating') return;
+    state = data; lastStateAt = performance.now();
+    const me = state.players.find(p => p.id === playerId); if (!me) return;
+    updateHud(me);
+    if (!me.cells.length && phase !== 'dead') showDeath(me);
+  });
+  connection.on('latency', stamp => { if (socket === connection) $('ping').textContent = Math.max(0, Math.round(performance.now() - stamp)) + ' ms'; });
+  connection.on('game-error', data => { if (socket !== connection) return; showLobby(); $('lobby-error').textContent = data.message; });
+  connection.on('shutdown', data => { if (socket === connection) migrate(data.message); });
+  connection.on('disconnect', () => { if (socket === connection) migrate('Verbindung unterbrochen. Eine neue Arena wird gesucht.'); });
+  connection.on('connect_error', () => { if (socket === connection) migrate('Arena nicht erreichbar. Eine neue Arena wird gesucht.'); });
+}
+async function migrate(message) {
+  if (phase === 'migrating' || phase === 'lobby') return;
+  const previous = selected; disconnect(); setPhase('migrating'); menuOpen = false;
+  showDialog('Arena wird gewechselt.', message, 'VERBINDUNG WIRD WIEDERHERGESTELLT');
+  $('round-stats').hidden = true; $('respawn').hidden = true;
+  let attempts = 0;
+  const retry = async () => {
+    if (phase !== 'migrating') return;
+    try {
+      await refreshArenas();
+      if (phase !== 'migrating') return;
+      const next = chooseArena(arenas, previous);
+      if (next) { toast('Arena gewechselt. Masse und Position werden neu gesetzt.'); connectArena(next); return; }
+    } catch {}
+    $('overlay-text').textContent = 'Noch keine Arena verfügbar. Wir versuchen es weiter. Du kannst zur Arena-Auswahl zurück.';
+    migrationTimer = setTimeout(retry, Math.min(5000, 1000 + ++attempts * 500));
+  };
+  migrationTimer = setTimeout(retry, 1800);
+}
+function showDialog(title, text, eyebrow) {
+  $('overlay-title').textContent = title; $('overlay-text').textContent = text; $('overlay-eyebrow').textContent = eyebrow;
+  $('respawn').hidden = false; $('round-stats').hidden = false; $('global-scores').hidden = true; $('overlay').hidden = false;
+}
+function showDeath(me) {
+  setPhase('dead'); menuOpen = false; keys.clear(); pointer.active = false;
+  showDialog('Runde beendet.', `Gefressen von ${me.killedBy || 'einem Gegner'}. Du kannst neu starten.`, 'RUNDE BEENDET');
+  $('best-mass').textContent = me.best; $('survived').textContent = formatTime(me.aliveFor); $('kills').textContent = me.kills;
+  $('respawn').innerHTML = 'Noch eine Runde <span>↗</span>';
+  if (tutorial) return;
+  json('/api/highscores').then(data => {
+    if (phase !== 'dead' || !data.enabled) return;
+    $('global-scores').hidden = false; $('highscores').replaceChildren();
+    data.scores.forEach((score, index) => { const row = document.createElement('li'); row.textContent = `${index + 1}. ${score.name} · ${score.score}`; $('highscores').append(row); });
+  }).catch(() => {});
+}
+function menu() {
+  if (!['playing', 'menu'].includes(phase)) return;
+  if (menuOpen) { menuOpen = false; setPhase('playing'); $('overlay').hidden = true; return; }
+  menuOpen = true; setPhase('menu'); keys.clear(); pointer.active = false; socket?.emit('input', { x: 0, y: 0 });
+  showDialog('Spielmenü', tutorial ? 'Das lokale Tutorial ist pausiert.' : 'Die Arena läuft weiter. Deine Zelle bleibt im Spiel und kann gefressen werden.', tutorial ? 'LOKALES TUTORIAL' : 'LAUFENDE RUNDE');
+  $('round-stats').hidden = true; $('respawn').innerHTML = 'Weiterspielen <span>↗</span>';
+}
+$('join-form').onsubmit = event => {
+  event.preventDefault(); const arena = arenas.find(a => a.id === selected); if (!arena?.online) return;
+  storage('player-name', $('nickname').value.trim()); $('lobby-error').textContent = ''; connectArena(arena);
+};
+$('leave').onclick = menu; $('back-lobby').onclick = showLobby;
+$('respawn').onclick = () => { if (phase === 'menu') menu(); else if (tutorial) startTutorial(); else if (socket?.connected) socket.emit('join', { name: $('nickname').value.trim() || 'Gast', color }); else showLobby(); };
+function startTutorial() {
+  clearTimeout(migrationTimer); disconnect();
+  tutorial = createTutorial({ name: $('nickname').value.trim() || 'Du', color });
+  tutorialAccumulator = 0; localHudAt = 0; playerId = 'tutorial-player';
+  positions.clear(); firstFrame = true; menuOpen = false;
+  pointer = { x: width / 2, y: height / 2, active: false };
+  state = tutorial.state(); setPhase('playing');
+  document.body.classList.add('playing', 'tutorial');
+  $('lobby').hidden = true; $('hud').hidden = false; $('overlay').hidden = true; $('tutorial-panel').hidden = false;
+  $('demo-controls').hidden = true;
+  $('arena-label').textContent = 'Tutorial'; $('instance-label').textContent = 'Simulation im Browser · Keine Arena-Verbindung';
+  $('ping').textContent = 'lokal'; document.documentElement.style.setProperty('--arena', colors[0]);
+  updateHud(state.players.find(p => p.id === playerId)); updateTutorialPanel();
+}
+function updateTutorialPanel() {
+  const info = tutorial.view();
+  $('tutorial-panel').dataset.step = info.id;
+  $('tutorial-counter').textContent = `Schritt ${info.number} / ${info.count}`;
+  $('tutorial-title').textContent = info.title; $('tutorial-text').textContent = info.text;
+  $('tutorial-progress').textContent = info.progress; $('tutorial-next').disabled = !info.complete;
+  $('tutorial-next').textContent = info.number === info.count ? 'Abschliessen' : 'Weiter';
+}
+$('tutorial-start').onclick = startTutorial;
+$('tutorial-next').onclick = () => {
+  if (!tutorial || !tutorial.next()) return;
+  keys.clear(); pointer.active = false;
+  if (tutorial.view().finished) {
+    setPhase('tutorial-complete'); $('tutorial-panel').hidden = true;
+    showDialog('Tutorial abgeschlossen', 'Bewegen, Nahrung sammeln, Teilen, Masse abgeben, Dash und Fressen wurden geübt.', 'LOKALES TUTORIAL');
+    $('round-stats').hidden = true; $('respawn').textContent = 'Tutorial neu starten';
+    return;
+  }
+  state = tutorial.state(); updateHud(state.players.find(p => p.id === playerId)); updateTutorialPanel();
+};
+function advanceTutorial(dt) {
+  if (!tutorial || phase !== 'playing') return;
+  tutorialAccumulator += dt;
+  while (tutorialAccumulator >= 1 / 30) { tutorial.tick(1 / 30); tutorialAccumulator -= 1 / 30; }
+  state = tutorial.state();
+  if (performance.now() >= localHudAt) {
+    localHudAt = performance.now() + 60;
+    updateHud(state.players.find(p => p.id === playerId)); updateTutorialPanel();
+  }
+}
+
+async function bots(method) {
+  const arena = arenas.find(a => a.id === selected);
+  const url = arena?.namespace === '/' ? '/api/bots' : '/api/arenas/' + encodeURIComponent(selected) + '/bots';
+  try { await json(url + (method === 'POST' ? '?count=50' : ''), { method }); toast(method === 'POST' ? '50 Bots sind der Arena beigetreten.' : 'Alle Bots wurden entfernt.'); }
+  catch (error) { toast(error.message); }
+}
+$('add-bots').onclick = () => bots('POST'); $('remove-bots').onclick = () => bots('DELETE');
+
+function readDirection() {
+  if (phase !== 'playing') return { x: 0, y: 0 };
+  const x = Number(keys.has('ArrowRight') || keys.has('KeyD')) - Number(keys.has('ArrowLeft') || keys.has('KeyA'));
+  const y = Number(keys.has('ArrowDown') || keys.has('KeyS')) - Number(keys.has('ArrowUp'));
+  if (x || y) return inputVector(x * 110, y * 110);
+  return pointer.active ? inputVector(pointer.x - width / 2, pointer.y - height / 2) : { x: 0, y: 0 };
+}
+function action(event) {
+  if (phase !== 'playing') return;
+  const direction = readDirection();
+  if (tutorial) { tutorial.input(direction); tutorial.action(event); }
+  else if (socket?.connected) { socket.emit('input', direction); socket.emit(event); }
+}
+$('dash-button').onclick = () => action('dash');
+canvas.addEventListener('pointermove', event => { pointer = { x: event.clientX, y: event.clientY, active: true }; });
+canvas.addEventListener('pointerdown', event => { if (event.pointerType !== 'mouse') canvas.setPointerCapture(event.pointerId); pointer = { x: event.clientX, y: event.clientY, active: true }; });
+canvas.addEventListener('pointerup', event => { if (event.pointerType !== 'mouse') pointer.active = false; });
+canvas.addEventListener('pointercancel', () => pointer.active = false);
+for (const [id, event] of [['touch-split', 'split'], ['touch-eject', 'eject'], ['touch-dash', 'dash']]) $(id).addEventListener('pointerdown', e => { e.preventDefault(); action(event); });
+window.addEventListener('keydown', event => {
+  if (phase === 'lobby' || event.target instanceof HTMLInputElement) return;
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
+  if (!event.repeat) { if (event.code === 'Space') action('split'); if (event.code === 'KeyW') action('eject'); if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') action('dash'); if (event.code === 'Escape') menu(); }
+  keys.add(event.code);
+});
+window.addEventListener('keyup', event => keys.delete(event.code));
+window.addEventListener('blur', () => { keys.clear(); pointer.active = false; socket?.emit('input', { x: 0, y: 0 }); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { pointer.active = false; keys.clear(); socket?.emit('input', { x: 0, y: 0 }); } });
+setInterval(() => {
+  const direction = readDirection();
+  if (tutorial) tutorial.input(direction);
+  else if (socket?.connected) socket.volatile.emit('input', direction);
+}, 50);
+setInterval(() => { if (socket?.connected) socket.emit('latency', performance.now()); }, 2000);
+
+function updateHud(me) {
+  $('mass').textContent = me.mass; $('cell-count').textContent = `${me.cells.length} ${me.cells.length === 1 ? 'Zelle' : 'Zellen'}`;
+  $('player-count').textContent = `${state.humans} Spieler · ${state.bots} Bots`; $('protection').hidden = !me.protected || !me.cells.length;
+  const localInfo = tutorial?.view();
+  const dashBlocked = !me.canDash || me.dashReadyIn > 0 || phase !== 'playing' || Boolean(localInfo && (localInfo.id !== 'dash' || localInfo.complete));
+  const dashLabel = me.dashReadyIn > 0 ? `Dash · ${me.dashReadyIn.toFixed(1)} s` : 'Dash · 5 %';
+  $('dash-button').disabled = dashBlocked; $('dash-button').textContent = dashLabel + ' · SHIFT';
+  $('touch-dash').disabled = dashBlocked; $('touch-dash').querySelector('small').textContent = me.dashReadyIn > 0 ? `${me.dashReadyIn.toFixed(1)} s` : 'Dash · 5 %';
+  $('dash-status').textContent = !me.canDash ? 'Zu wenig Masse für Dash' : me.dashReadyIn > 0 ? `Dash in ${me.dashReadyIn.toFixed(1)} s` : 'Dash bereit · 5 % Masse';
+  if (localInfo) {
+    $('player-count').textContent = 'Nur lokal'; $('protection').hidden = true;
+    $('touch-split').disabled = localInfo.id !== 'split' || localInfo.complete;
+    $('touch-eject').disabled = localInfo.id !== 'eject' || localInfo.complete;
+    return;
+  }
+  $('touch-split').disabled = false; $('touch-eject').disabled = false;
+  $('ranking').replaceChildren();
+  for (const [index, player] of state.leaderboard.slice(0, 5).entries()) {
+    const row = document.createElement('li'); if (player.id === playerId) row.className = 'own';
+    const number = document.createElement('span'); number.className = 'rank-number'; number.textContent = String(index + 1).padStart(2, '0');
+    const dot = document.createElement('span'); dot.className = 'rank-dot'; dot.style.background = colors[player.color];
+    const name = document.createElement('span'); name.className = 'rank-name'; name.textContent = player.name;
+    if (player.bot) { const label = document.createElement('span'); label.className = 'bot-label'; label.textContent = 'BOT'; name.append(label); }
+    const score = document.createElement('span'); score.className = 'rank-score'; score.textContent = player.mass;
+    row.append(number, dot, name, score); $('ranking').append(row);
+  }
+  const all = state.players.filter(p => p.cells.length).sort((a, b) => b.mass - a.mass);
+  const rank = all.findIndex(p => p.id === playerId) + 1;
+  $('own-rank').textContent = rank ? `Du · Platz ${rank} von ${all.length}` : 'Nicht in der Rangliste';
+}
+function resize() { width = innerWidth; height = innerHeight; const dpr = Math.min(devicePixelRatio || 1, 2); canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+window.addEventListener('resize', resize); resize();
+let lastFrame = performance.now();
+function draw(now) {
+  requestAnimationFrame(draw); const dt = Math.min(0.05, (now - lastFrame) / 1000); lastFrame = now;
+  if (phase === 'lobby') return;
+  advanceTutorial(dt);
+  ctx.fillStyle = '#101710'; ctx.fillRect(0, 0, width, height);
+  if (!state) { ctx.fillStyle = '#a6bc98'; ctx.font = '13px system-ui'; ctx.textAlign = 'center'; ctx.fillText('Verbindung wird hergestellt …', width / 2, height / 2); return; }
+  const me = state.players.find(p => p.id === playerId), center = centerOf(me?.cells || []);
+  if (center) {
+    const zoom = Math.max(0.28, Math.min(tutorial && width < 760 ? 0.8 : 1, 1 / Math.pow(Math.max(center.mass, 64) / 64, 0.22)));
+    const ease = firstFrame ? 1 : 1 - Math.exp(-7 * dt);
+    camera.x += (center.x - camera.x) * ease; camera.y += (center.y - camera.y) * ease; camera.zoom += (zoom - camera.zoom) * ease; firstFrame = false;
+  }
+  ctx.save(); ctx.translate(width / 2, height / 2); ctx.scale(camera.zoom, camera.zoom); ctx.translate(-camera.x, -camera.y);
+  const left = camera.x - width / (2 * camera.zoom), top = camera.y - height / (2 * camera.zoom), right = left + width / camera.zoom, bottom = top + height / camera.zoom;
+  const arenaColor = getComputedStyle(document.documentElement).getPropertyValue('--arena').trim();
+  ctx.fillStyle = '#182017'; ctx.fillRect(0, 0, state.size, state.size);
+  ctx.strokeStyle = arenaColor + '16'; ctx.lineWidth = 1 / camera.zoom; ctx.beginPath();
+  for (let x = Math.max(0, Math.floor(left / 60) * 60); x < Math.min(right, state.size); x += 60) { ctx.moveTo(x, Math.max(0, top)); ctx.lineTo(x, Math.min(bottom, state.size)); }
+  for (let y = Math.max(0, Math.floor(top / 60) * 60); y < Math.min(bottom, state.size); y += 60) { ctx.moveTo(Math.max(0, left), y); ctx.lineTo(Math.min(right, state.size), y); }
+  ctx.stroke(); ctx.strokeStyle = arenaColor + '99'; ctx.lineWidth = 3; ctx.strokeRect(0, 0, state.size, state.size);
+  // Futter farbweise bündeln statt pro Punkt einen teuren Schatten zu zeichnen.
+  colors.forEach((hex, colorIndex) => {
+    ctx.fillStyle = hex; ctx.beginPath();
+    for (const [, x, y, mass, c] of state.food) {
+      if (c !== colorIndex || x < left - 10 || x > right + 10 || y < top - 10 || y > bottom + 10) continue;
+      const r = mass > 2 ? 8 : 3.8; ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  });
+  const marker = tutorial?.view().marker;
+  if (marker && !tutorial.view().complete) {
+    ctx.beginPath(); ctx.arc(marker.x, marker.y, 35, 0, Math.PI * 2);
+    ctx.strokeStyle = '#d4ffb4'; ctx.lineWidth = 2 / camera.zoom; ctx.setLineDash([5, 5]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.font = '11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#d4ffb4';
+    ctx.fillText('Ziel', marker.x, marker.y - 45);
+  }
+  const aliveIds = new Set();
+  const cells = state.players.flatMap(player => player.cells.map(cell => ({ ...cell, player }))).sort((a, b) => a.mass - b.mass);
+  for (const cell of cells) {
+    const r = Math.sqrt(cell.mass) * 4, hex = colors[cell.player.color]; aliveIds.add(cell.id);
+    const position = positions.get(cell.id) || { x: cell.x, y: cell.y, r };
+    const smooth = 1 - Math.exp(-15 * dt); position.x += (cell.x - position.x) * smooth; position.y += (cell.y - position.y) * smooth; position.r += (r - position.r) * smooth; positions.set(cell.id, position);
+    if (position.x + r < left || position.x - r > right || position.y + r < top || position.y - r > bottom) continue;
+    const own = cell.player.id === playerId;
+    if (cell.player.dashing) { ctx.beginPath(); ctx.moveTo(position.x, position.y); ctx.lineTo(position.x - (cell.x - position.x) * 3, position.y - (cell.y - position.y) * 3); ctx.lineWidth = position.r * 1.5; ctx.strokeStyle = hex + '55'; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt'; }
+    ctx.globalAlpha = cell.player.protected ? 0.72 + Math.sin(now / 180) * 0.12 : 1;
+    ctx.beginPath(); ctx.arc(position.x, position.y, position.r, 0, Math.PI * 2); ctx.fillStyle = hex; ctx.fill();
+    ctx.strokeStyle = own ? '#edfddad0' : '#10181035'; ctx.lineWidth = own ? 3 / camera.zoom : 4; ctx.stroke();
+    if (cell.player.protected) { ctx.beginPath(); ctx.setLineDash([6, 5]); ctx.arc(position.x, position.y, position.r + 7, 0, Math.PI * 2); ctx.lineWidth = 1.3 / camera.zoom; ctx.strokeStyle = hex; ctx.stroke(); ctx.setLineDash([]); }
+    ctx.globalAlpha = 1; ctx.fillStyle = '#182514'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `600 ${Math.max(11, Math.min(25, r * 0.32))}px system-ui`; ctx.fillText(cell.player.name, position.x, position.y - r * 0.08, r * 1.6);
+    if (r > 24) { ctx.globalAlpha = 0.6; ctx.font = `${Math.max(8, r * 0.17)}px system-ui`; ctx.fillText(cell.player.bot ? 'BOT' : Math.round(cell.mass), position.x, position.y + r * 0.32); ctx.globalAlpha = 1; }
+  }
+  for (const id of positions.keys()) if (!aliveIds.has(id)) positions.delete(id);
+  ctx.restore();
+  mini.clearRect(0, 0, 150, 150); mini.fillStyle = '#263322'; mini.fillRect(0, 0, 150, 150);
+  for (const player of state.players) for (const cell of player.cells) {
+    mini.fillStyle = player.id === playerId ? '#e5ffd0' : colors[player.color] + '88'; mini.beginPath(); mini.arc(cell.x / state.size * 150, cell.y / state.size * 150, player.id === playerId ? 4 : 2, 0, Math.PI * 2); mini.fill();
+  }
+  mini.strokeStyle = '#b5ed7244'; mini.lineWidth = 1; mini.strokeRect(Math.max(0, left) / state.size * 150, Math.max(0, top) / state.size * 150, (Math.min(state.size, right) - Math.max(0, left)) / state.size * 150, (Math.min(state.size, bottom) - Math.max(0, top)) / state.size * 150);
+  if (!tutorial && performance.now() - lastStateAt > 4000 && phase === 'playing') migrate('Der Arena-Server antwortet nicht mehr.');
+}
+setPhase('lobby'); renderColors(); requestAnimationFrame(draw);
+json('/api/config').then(config => { document.title = config.title + ' · Multiplayer'; document.querySelectorAll('[data-title]').forEach(el => el.textContent = config.title); colors = config.colors; demoEnabled = config.demoControls; $('demo-controls').hidden = !demoEnabled || Boolean(tutorial); renderColors(); }).catch(error => $('lobby-error').textContent = error.message);
+refreshArenas().catch(error => { $('server-status').textContent = 'Verbindung fehlt'; $('lobby-error').textContent = error.message; });
+setInterval(() => { if (phase === 'lobby') refreshArenas().catch(() => { $('server-status').textContent = 'Verbindung fehlt'; }); }, 5000);

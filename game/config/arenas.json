@@ -1,0 +1,8 @@
+{
+  "title": "cloud-arena",
+  "arenas": [
+    { "id": "arena-01", "name": "Arena 01", "endpoint": "http://127.0.0.1:3001" },
+    { "id": "arena-02", "name": "Arena 02", "endpoint": "http://127.0.0.1:3002" },
+    { "id": "arena-03", "name": "Arena 03", "endpoint": "http://127.0.0.1:3003" }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "name": "cloud-arena",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "cloud-arena: Multiplayer-Zellenspiel für M346. Keine Cloud-Infrastruktur.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node scripts/dev.mjs",
+    "start:web": "node server.js --web",
+    "start:arena": "node server.js --arena",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "node tests/browser.mjs && node tests/tutorial-browser.mjs",
+    "check": "node scripts/check.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-cloudwatch": "3.1182.0",
+    "@aws-sdk/client-dynamodb": "3.1182.0",
+    "@aws-sdk/lib-dynamodb": "3.1182.0",
+    "express": "5.3.0",
+    "socket.io": "4.8.4",
+    "socket.io-client": "4.8.4"
+  },
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
+}

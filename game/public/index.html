@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101411">
+  <meta name="description" content="Wähle eine Arena. Sammle, wachse und überlebe im Multiplayer.">
+  <title>cloud-arena · Multiplayer</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='18' fill='%23b5ed72'/%3E%3Ccircle cx='15' cy='16' r='2'/%3E%3Ccircle cx='25' cy='16' r='2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/socket.io/socket.io.js" defer></script>
+  <script src="/game.js" type="module"></script>
+</head>
+<body>
+  <canvas id="world" aria-label="Spielfeld: Richtung mit Maus oder Touch steuern"></canvas>
+  <main id="lobby">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Zur Startseite"><span class="brand-mark"><i></i><i></i></span><span data-title>cloud-arena</span><span class="tag">PROTOTYP</span></a>
+      <span class="connection"><span class="status-dot"></span><span id="server-status">Arenas werden gesucht</span></span>
+    </header>
+    <div class="lobby-grid">
+      <section class="intro">
+        <div class="eyebrow"><span class="small-line"></span> MULTIPLAYER · ECHTZEIT</div>
+        <h1>Arena auswählen.<br><span>Spiel starten.</span></h1>
+        <p class="description">Sammle Nahrung und wachse.<br>Grössere Zellen können kleinere Gegner fressen.</p>
+        <form id="join-form">
+          <div class="field-heading"><label for="nickname">Dein Name</label><span>01 / IDENTITÄT</span></div>
+          <div class="identity-row"><input id="nickname" name="nickname" maxlength="18" placeholder="Wie sollen wir dich nennen?" autocomplete="nickname" value="" aria-label="Dein Spielername"><div id="colors" class="colors" role="group" aria-label="Zellenfarbe"></div></div>
+          <div class="field-heading arena-heading"><span>Wähle deine Arena</span><span>02 / SPIELFELD</span></div>
+          <div id="arena-list" role="group" aria-label="Arena auswählen"><div class="loading-card">Verbindung zu den Arenas wird hergestellt …</div></div>
+          <button type="submit" id="play" class="primary" disabled><span>Arena betreten</span><span class="arrow">↗</span></button>
+          <button type="button" id="tutorial-start" class="secondary">Lokales Tutorial</button>
+          <p class="join-hint">Das Tutorial läuft ohne Arena-Verbindung im Browser.</p>
+          <p id="lobby-error" class="error" role="alert"></p>
+        </form>
+      </section>
+    </div>
+    <footer class="lobby-footer"><div><kbd>MAUS</kbd> Bewegen <span class="divider">/</span> <kbd>LEERTASTE</kbd> Teilen <span class="divider">/</span> <kbd>W</kbd> Masse abgeben <span class="divider">/</span> <kbd>SHIFT</kbd> Dash</div><span>Auch mit Touch spielbar <span class="footer-dot">✳</span></span></footer>
+  </main>
+
+  <section id="hud" hidden aria-label="Spielinformationen">
+    <div class="game-top">
+      <div class="arena-banner panel"><span class="status-dot"></span><strong id="arena-label">Arena</strong><span id="player-count"></span><small id="instance-label"></small></div>
+      <button id="leave" class="icon-button" aria-label="Arena verlassen">↗ <span>Verlassen</span></button>
+    </div>
+    <div class="score-panel panel"><span class="eyebrow">DEINE MASSE</span><strong id="mass">64</strong><div><span id="cell-count">1 Zelle</span><span id="ping">– ms</span></div><div id="dash-status">Dash bereit · 5 % Masse</div></div>
+    <aside class="leaderboard panel"><div class="field-heading"><span>Rangliste</span><span>TOP 5</span></div><ol id="ranking"></ol><div id="own-rank"></div></aside>
+    <div class="game-bottom"><div class="hints panel"><kbd>SPACE</kbd> Teilen <kbd>W</kbd> Abgeben <kbd>ESC</kbd> Menü</div><button id="dash-button" class="dash-button panel" type="button">Dash · 5 % <kbd>SHIFT</kbd></button><div id="demo-controls" class="panel" hidden><button id="add-bots">+50 Bots</button><button id="remove-bots">Bots entfernen</button></div></div>
+    <div class="minimap panel"><canvas id="minimap" width="150" height="150" aria-label="Minikarte"></canvas><span>ARENA</span></div>
+    <div id="touch-controls"><button id="touch-dash" aria-label="Dash: kostet fünf Prozent Masse">➜<small>Dash · 5 %</small></button><button id="touch-split" aria-label="Zelle teilen">✣<small>Teilen</small></button><button id="touch-eject" aria-label="Masse abgeben">•<small>Abgeben</small></button></div>
+    <div id="protection" hidden>STARTSCHUTZ <span>Du kannst vorübergehend nicht gefressen werden.</span></div>
+    <section id="tutorial-panel" class="panel" hidden aria-label="Tutorial-Aufgabe" aria-live="polite"><div class="field-heading"><span id="tutorial-counter"></span><span>NUR LOKAL</span></div><h2 id="tutorial-title"></h2><p id="tutorial-text"></p><div class="tutorial-progress"><span id="tutorial-progress"></span><button id="tutorial-next" type="button" disabled>Weiter</button></div></section>
+  </section>
+  <div id="toast" role="status" hidden></div>
+  <section id="overlay" class="overlay" hidden>
+    <div class="dialog panel">
+      <div class="dialog-icon" id="overlay-icon">↗</div>
+      <div class="eyebrow" id="overlay-eyebrow">RUNDE BEENDET</div>
+      <h2 id="overlay-title">Runde beendet.</h2><p id="overlay-text"></p>
+      <div id="round-stats" class="round-stats"><div><strong id="best-mass">0</strong><span>Beste Masse</span></div><div><strong id="survived">0:00</strong><span>Überlebt</span></div><div><strong id="kills">0</strong><span>Gefressen</span></div></div>
+      <button id="respawn" class="primary">Noch eine Runde <span>↗</span></button>
+      <button id="back-lobby" class="text-button">Zur Arena-Auswahl</button>
+      <div id="global-scores" hidden><div class="field-heading">Globale Top 10</div><ol id="highscores"></ol></div>
+    </div>
+  </section>
+  <noscript>Für dieses Spiel muss JavaScript eingeschaltet sein.</noscript>
+</body>
+</html>

@@ -1,0 +1,286 @@
+// Gemeinsame Spielregeln: im Multiplayer entscheidet der Server, im Tutorial der lokale Browser.
+export const COLORS = ['#b5ed72', '#77d8e8', '#b3a0ff', '#ffb27d', '#fa91af', '#f0d96f'];
+export const DASH_COST = 0.05;
+export const DASH_COOLDOWN = 3;
+export const radius = mass => Math.sqrt(mass) * 4;
+const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+const massOf = player => player.cells.reduce((sum, cell) => sum + cell.mass, 0);
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function randomGenerator(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state += 0x6D2B79F5;
+    let n = state;
+    n = Math.imul(n ^ n >>> 15, n | 1);
+    n ^= n + Math.imul(n ^ n >>> 7, n | 61);
+    return ((n ^ n >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+export function createWorld({ size = 4200, foodCount = 1200, botCount = 8, seed = Date.now(), maxPlayers = 40 } = {}) {
+  const world = {
+    size, foodCount, maxPlayers, time: 0, serial: 0,
+    players: new Map(), food: new Map(), random: randomGenerator(seed),
+  };
+  for (let i = 0; i < foodCount; i++) spawnFood(world);
+  const names = ['Mochi', 'Kiwi', 'Orbit', 'Pixel', 'Nori', 'Pebble', 'Nova', 'Echo', 'Miso', 'Pico', 'Luma', 'Tofu'];
+  for (let i = 0; i < botCount; i++) {
+    const bot = addPlayer(world, `bot-${i}`, names[i % names.length], i % COLORS.length, true);
+    bot.cells[0].mass = 40 + world.random() * 100;
+  }
+  return world;
+}
+
+function spawnFood(world) {
+  const item = {
+    id: ++world.serial, x: 20 + world.random() * (world.size - 40),
+    y: 20 + world.random() * (world.size - 40), mass: 2,
+    color: Math.floor(world.random() * COLORS.length), vx: 0, vy: 0,
+  };
+  world.food.set(item.id, item);
+  return item;
+}
+
+function spawnPoint(world) {
+  // Wähle von mehreren zufälligen Startpunkten den mit dem grössten Abstand zu Gegnern.
+  let best = { x: world.size / 2, y: world.size / 2 };
+  let bestGap = -Infinity;
+  for (let i = 0; i < 18; i++) {
+    const candidate = { x: 80 + world.random() * (world.size - 160), y: 80 + world.random() * (world.size - 160) };
+    let gap = world.size;
+    for (const player of world.players.values()) {
+      for (const cell of player.cells) gap = Math.min(gap, distance(candidate, cell) - radius(cell.mass));
+    }
+    if (gap > bestGap) { best = candidate; bestGap = gap; }
+  }
+  return best;
+}
+
+export function addPlayer(world, id, name, color = 0, bot = false) {
+  const existing = world.players.get(id);
+  if (existing?.cells.length) return existing;
+  const point = spawnPoint(world);
+  const cleanName = typeof name === 'string' ? name.replace(/[\x00-\x1f\x7f-\x9f]/g, '').trim().slice(0, 18) : '';
+  const player = {
+    id, name: cleanName || 'Gast', color: Number.isInteger(color) ? clamp(color, 0, COLORS.length - 1) : 0,
+    bot, cells: [{ id: ++world.serial, ...point, mass: 64, vx: 0, vy: 0, mergeAt: 0 }],
+    input: { x: 0, y: 0 }, direction: { x: 1, y: 0 }, protectedUntil: world.time + 3,
+    splitAt: -Infinity, ejectAt: -Infinity, dashAt: -Infinity, dashUntil: 0, bornAt: world.time, kills: 0, best: 64, killedBy: null,
+    thinkAt: 0, respawnAt: 0,
+  };
+  world.players.set(id, player);
+  return player;
+}
+
+export function removePlayer(world, id) { world.players.delete(id); }
+
+export function setInput(world, id, input) {
+  const player = world.players.get(id);
+  if (!player || !input || !Number.isFinite(input.x) || !Number.isFinite(input.y)) return;
+  // Erst begrenzen, damit selbst extrem grosse, endliche Zahlen keinen Overflow erzeugen.
+  let x = clamp(input.x, -100, 100), y = clamp(input.y, -100, 100);
+  const length = Math.hypot(x, y);
+  if (length > 1) { x /= length; y /= length; }
+  player.input = { x, y };
+  if (length > 0.01) player.direction = { x: x / Math.hypot(x, y), y: y / Math.hypot(x, y) };
+}
+
+export function splitPlayer(world, id) {
+  const player = world.players.get(id);
+  if (!player || world.time - player.splitAt < 0.65) return false;
+  let changed = false;
+  for (const cell of [...player.cells]) {
+    if (cell.mass < 60 || player.cells.length >= 8) continue;
+    cell.mass /= 2;
+    cell.mergeAt = world.time + 12;
+    const r = radius(cell.mass);
+    player.cells.push({
+      id: ++world.serial, x: cell.x + player.direction.x * r, y: cell.y + player.direction.y * r,
+      mass: cell.mass, vx: player.direction.x * 620, vy: player.direction.y * 620,
+      mergeAt: world.time + 12,
+    });
+    changed = true;
+  }
+  if (changed) player.splitAt = world.time;
+  return changed;
+}
+
+// Dash-Kosten gelten proportional für jede eigene Zelle; Client-Werte werden nicht verwendet.
+export function dashPlayer(world, id) {
+  const player = world.players.get(id);
+  if (!player?.cells.length || world.time - player.dashAt < DASH_COOLDOWN) return false;
+  if (player.cells.some(cell => cell.mass * (1 - DASH_COST) < 16)) return false;
+  for (const cell of player.cells) {
+    cell.mass *= 1 - DASH_COST;
+    cell.vx = player.direction.x * 920;
+    cell.vy = player.direction.y * 920;
+  }
+  player.dashAt = world.time;
+  player.dashUntil = world.time + 0.4;
+  return true;
+}
+
+export function ejectMass(world, id) {
+  const player = world.players.get(id);
+  if (!player || world.time - player.ejectAt < 0.2 || world.food.size > world.foodCount + 350) return false;
+  let changed = false;
+  for (const cell of player.cells) {
+    if (cell.mass < 40) continue;
+    cell.mass -= 8;
+    const r = radius(cell.mass) + 18;
+    const item = {
+      id: ++world.serial, x: cell.x + player.direction.x * r, y: cell.y + player.direction.y * r,
+      mass: 6, color: player.color, vx: player.direction.x * 430, vy: player.direction.y * 430,
+      owner: id, unlockAt: world.time + 0.8, expiresAt: world.time + 25,
+    };
+    world.food.set(item.id, item);
+    changed = true;
+  }
+  if (changed) player.ejectAt = world.time;
+  return changed;
+}
+
+function think(world, player) {
+  if (world.time < player.thinkAt) return;
+  player.thinkAt = world.time + 0.25 + world.random() * 0.2;
+  const cell = player.cells[0];
+  let target = null;
+  let nearest = Infinity;
+  let danger = null;
+  let dangerDistance = 400;
+  for (const other of world.players.values()) {
+    if (other.id === player.id || other.protectedUntil > world.time) continue;
+    for (const enemy of other.cells) {
+      const d = distance(cell, enemy);
+      if (enemy.mass > cell.mass * 1.2 && d < dangerDistance) { danger = enemy; dangerDistance = d; }
+      if (cell.mass > enemy.mass * 1.3 && d < 550 && d < nearest) { target = enemy; nearest = d; }
+    }
+  }
+  if (danger) { setInput(world, player.id, { x: (cell.x - danger.x) / 100, y: (cell.y - danger.y) / 100 }); return; }
+  if (!target) {
+    for (const item of world.food.values()) {
+      const d = distance(cell, item);
+      if (d < nearest) { target = item; nearest = d; }
+    }
+  }
+  if (target) setInput(world, player.id, { x: (target.x - cell.x) / 50, y: (target.y - cell.y) / 50 });
+}
+
+function moveAndMerge(world, player, dt) {
+  const center = player.cells.reduce((point, c) => ({ x: point.x + c.x / player.cells.length, y: point.y + c.y / player.cells.length }), { x: 0, y: 0 });
+  for (const cell of player.cells) {
+    const speed = 215 / Math.pow(Math.max(36, cell.mass) / 36, 0.16);
+    const canMerge = world.time >= cell.mergeAt;
+    const attraction = canMerge && player.cells.length > 1 ? 1.6 : 0;
+    cell.x += (player.input.x * speed + cell.vx + (center.x - cell.x) * attraction) * dt;
+    cell.y += (player.input.y * speed + cell.vy + (center.y - cell.y) * attraction) * dt;
+    cell.vx *= Math.exp(-6 * dt); cell.vy *= Math.exp(-6 * dt);
+    if (cell.mass > 160) cell.mass -= (cell.mass - 160) * 0.008 * dt;
+  }
+  for (let i = 0; i < player.cells.length; i++) {
+    const a = player.cells[i];
+    for (let j = i + 1; j < player.cells.length; j++) {
+      const b = player.cells[j];
+      const d = distance(a, b);
+      const combinedRadius = radius(a.mass) + radius(b.mass);
+      if (d >= combinedRadius) continue;
+      if (world.time >= a.mergeAt && world.time >= b.mergeAt && d < combinedRadius * 0.65) {
+        const sum = a.mass + b.mass;
+        a.x = (a.x * a.mass + b.x * b.mass) / sum;
+        a.y = (a.y * a.mass + b.y * b.mass) / sum;
+        a.mass = sum;
+        player.cells.splice(j--, 1);
+      } else if (world.time < a.mergeAt || world.time < b.mergeAt) {
+        const dx = d > 0.001 ? (a.x - b.x) / d : 1;
+        const dy = d > 0.001 ? (a.y - b.y) / d : 0;
+        const push = (combinedRadius - d) * 0.5;
+        a.x += dx * push; a.y += dy * push;
+        b.x -= dx * push; b.y -= dy * push;
+      }
+    }
+  }
+  for (const cell of player.cells) {
+    const r = Math.min(world.size / 2, radius(cell.mass));
+    cell.x = clamp(cell.x, r, world.size - r);
+    cell.y = clamp(cell.y, r, world.size - r);
+  }
+}
+
+export function step(world, dt) {
+  dt = clamp(dt, 0, 0.1);
+  world.time += dt;
+  for (const player of world.players.values()) {
+    if (!player.cells.length) {
+      if (player.bot && world.time > player.respawnAt) addPlayer(world, player.id, player.name, player.color, true);
+      continue;
+    }
+    if (player.bot) think(world, player);
+    moveAndMerge(world, player, dt);
+  }
+  for (const [id, item] of world.food) {
+    if (item.expiresAt && world.time > item.expiresAt) { world.food.delete(id); continue; }
+    item.x = clamp(item.x + item.vx * dt, 10, world.size - 10);
+    item.y = clamp(item.y + item.vy * dt, 10, world.size - 10);
+    item.vx *= Math.exp(-5 * dt); item.vy *= Math.exp(-5 * dt);
+    let eaten = false;
+    for (const player of world.players.values()) {
+      if (item.owner === player.id && world.time < item.unlockAt) continue;
+      for (const cell of player.cells) {
+        if (Math.abs(cell.x - item.x) > radius(cell.mass)) continue;
+        if (distance(cell, item) < radius(cell.mass)) {
+          cell.mass += item.mass; world.food.delete(id); eaten = true; break;
+        }
+      }
+      if (eaten) break;
+    }
+  }
+  const players = [...world.players.values()];
+  for (let i = 0; i < players.length; i++) {
+    const a = players[i];
+    if (a.protectedUntil > world.time) continue;
+    for (let j = i + 1; j < players.length; j++) {
+      const b = players[j];
+      if (b.protectedUntil > world.time) continue;
+      for (const ac of [...a.cells]) {
+        if (!a.cells.includes(ac)) continue;
+        for (const bc of [...b.cells]) {
+          if (!a.cells.includes(ac)) break;
+          const eater = ac.mass > bc.mass ? ac : bc;
+          const prey = eater === ac ? bc : ac;
+          if (eater.mass < prey.mass * 1.2 || distance(eater, prey) > radius(eater.mass) - radius(prey.mass) * 0.4) continue;
+          const winner = eater === ac ? a : b;
+          const loser = winner === a ? b : a;
+          eater.mass += prey.mass;
+          loser.cells.splice(loser.cells.indexOf(prey), 1);
+          if (!loser.cells.length) {
+            loser.killedBy = winner.name;
+            loser.respawnAt = world.time + 3;
+            winner.kills++;
+          }
+        }
+      }
+    }
+  }
+  while (world.food.size < world.foodCount) spawnFood(world);
+  for (const player of world.players.values()) player.best = Math.max(player.best, massOf(player));
+}
+
+export function snapshot(world) {
+  const players = [...world.players.values()].map(player => ({
+    id: player.id, name: player.name, color: player.color, bot: player.bot,
+    cells: player.cells.map(cell => ({ id: cell.id, x: +cell.x.toFixed(1), y: +cell.y.toFixed(1), mass: +cell.mass.toFixed(1), mergeIn: Math.max(0, +(cell.mergeAt - world.time).toFixed(1)) })),
+    mass: Math.round(massOf(player)), kills: player.kills, best: Math.round(player.best),
+    aliveFor: Math.floor(world.time - player.bornAt), protected: player.protectedUntil > world.time,
+    killedBy: player.killedBy, dashing: world.time < player.dashUntil,
+    dashReadyIn: Math.max(0, +(player.dashAt + DASH_COOLDOWN - world.time).toFixed(1)),
+    canDash: player.cells.length > 0 && player.cells.every(cell => cell.mass * (1 - DASH_COST) >= 16),
+  }));
+  return {
+    type: 'state', time: +world.time.toFixed(2), size: world.size,
+    humans: players.filter(p => !p.bot).length, bots: players.filter(p => p.bot).length,
+    players, food: [...world.food.values()].map(f => [f.id, +f.x.toFixed(1), +f.y.toFixed(1), f.mass, f.color]),
+    leaderboard: players.filter(p => p.cells.length).sort((a, b) => b.mass - a.mass).slice(0, 10)
+      .map(({ id, name, color, bot, mass }) => ({ id, name, color, bot, mass })),
+  };
+}

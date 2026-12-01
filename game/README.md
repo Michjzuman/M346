@@ -1,0 +1,147 @@
+# cloud-arena
+
+Multiplayer-Zellenspiel für M346, Person 1. Node.js 20+, Express, Socket.IO und Canvas. Kein Frontend-Framework, kein Build-Schritt. In diesem Ordner ist nur das Spiel, keine Infrastruktur.
+
+## Lokal starten
+
+Eine Arena inklusive Webseite, entsprechend der Schnittstelle aus der Mail:
+
+    cd game
+    npm install
+    npm start
+
+Webseite: http://localhost:3000
+Health Check: http://localhost:3000/health
+
+Drei voneinander getrennte Arenas plus separater Web-Prozess:
+
+    npm run dev
+
+Die Webseite läuft auf Port 3000. Die drei Arena-Prozesse laufen ausschliesslich auf 127.0.0.1:3001–3003. Der Web-Prozess vermittelt die WebSocket-Verbindungen zur ausgewählten Arena. Alle Prozesse werden mit Ctrl+C gemeinsam beendet. Der Dev-Start deaktiviert CloudWatch und DynamoDB ausdrücklich.
+
+Für einen Handy-Test im gleichen WLAN die lokale IP des Rechners mit Port 3000 öffnen. Die Firewall muss eingehende Verbindungen erlauben. Kein Test auf einem physischen Handy durchgeführt; Touch wurde im mobilen Browser-Emulator geprüft.
+
+## Spielen
+
+- Namen und Farbe angeben, Arena auswählen, beitreten.
+- Maus oder Touch: in Richtung des Zeigers bewegen. Auf Touch endet die Bewegung beim Loslassen. Alternativ Pfeiltasten; W bleibt die Aktion für Masse abgeben.
+- Leertaste bzw. Touch-Button: Zelle teilen. Ab 60 Masse; höchstens 8 Zellen. Nach 12 Sekunden können eigene Zellen wieder verschmelzen.
+- W bzw. Touch-Button: Masse abgeben.
+- Shift bzw. Dash-Button: kurzer Geschwindigkeitsschub in die aktuelle Steuerrichtung. Kostet 5 % der aktuellen Gesamtmasse, proportional pro eigener Zelle. 3 Sekunden Abklingzeit. Der Server prüft Kosten und Cooldown. Bei zu kleinen Zellen ist der Dash gesperrt.
+- Nahrung macht grösser. Gegner können ab 20 % Massenvorsprung und ausreichender Überdeckung gefressen werden.
+- Drei Sekunden Startschutz. Nach dem Tod sofort neu starten.
+- Escape / Verlassen: Spielmenü. Das ist keine Pause; zum tatsächlichen Verlassen „Zur Arena-Auswahl“ wählen.
+- Top 5, eigene Platzierung, Masse, Ping, Minikarte und Serverkennung werden angezeigt.
+- Bots sind in Rangliste und Spielerzahlen ausdrücklich als Bots gekennzeichnet.
+
+## Lokales Tutorial
+
+Im Menü über „Lokales Tutorial“ starten. Sechs interaktive Aufgaben: Bewegen, Nahrung sammeln, Teilen, Masse abgeben, Dash und Gegner fressen. „Weiter“ wird erst nach Erfüllung der jeweiligen Aufgabe freigeschaltet. Für die letzte Aufgabe wird eine einzelne Übungszelle mit derselben Gesamtmasse vorbereitet; im Multiplayer gelten weiterhin die normalen Verschmelzzeiten.
+
+Die Simulation läuft ausschliesslich im Browser und nutzt dieselben Spielregeln wie der Multiplayer. Keine Socket-Verbindung, kein Arena-Spieler, keine Highscores und keine Cloud-Aufrufe. Nach dem Laden der Webseite funktioniert der gesamte Durchlauf auch bei getrennter Netzwerkverbindung. Für das erstmalige Laden der Dateien wird die lokal gestartete Webseite benötigt.
+
+Das Tutorial-Menü pausiert die lokale Simulation tatsächlich. Nach Abschluss kannst du das Tutorial neu starten oder zur Arena-Auswahl zurückkehren. Vollständige Offline-Durchläufe mit Tastatur und Touch sind automatisiert geprüft.
+
+## Vereinbarte Schnittstelle für Person 2
+
+    npm install && npm start
+    PORT=3000
+    GET /health -> 200 {"status":"ok"}
+
+`npm start` ist standardmässig eine eigenständige Arena mit Webseite. Für das Modell „jede ALB-Zielinstanz ist eine Arena“ benötigt Person 2 keine Änderungen am Spielcode.
+
+Für die ursprünglich gewünschte separate Webseiten-Instanz gibt es zusätzlich zwei Rollen:
+
+    PORT=3001 ARENA_ID=arena-01 npm run start:arena
+    PORT=3000 npm run start:web
+
+`start:arena` enthält nur die Spielsimulation und APIs, keine Webseite. `start:web` enthält Webseite, Arena-Liste und Socket.IO-Gateway, keine eigene Spielsimulation. Interne Arena-Adressen stehen nur serverseitig in `config/arenas.json` oder `ARENAS_JSON`. Der Browser braucht keinen direkten Zugriff auf private VPC-Adressen.
+
+`config/arenas.json` ist eine Anwendungs-Konfiguration, kein IaC. Später dort die privaten Arena-Adressen eintragen oder als `ARENAS_JSON` übergeben. Neue ASG-Instanzen werden nicht automatisch entdeckt. Dafür muss Person 2 später eine Registrierung/Discovery ergänzen. Ein ALB mit Sticky Sessions alleine ermöglicht keine gezielte Auswahl einer bestimmten Arena.
+
+## Umgebungsvariablen
+
+| Variable | Standard | Bedeutung |
+| --- | --- | --- |
+| PORT | 3000 | HTTP und Socket.IO |
+| HOST | 0.0.0.0 | Bind-Adresse; für nur lokalen Zugriff 127.0.0.1 setzen |
+| MODE | standalone | standalone, arena oder web; alternativ npm-Scripts |
+| GAME_TITLE | cloud-arena | Anzeigename; Titel und Header werden daraus gesetzt |
+| ARENA_ID | local | Eindeutiger lokaler Bezeichner |
+| ARENAS_JSON | config/arenas.json | JSON-Array mit id, name, endpoint für den Web-Prozess |
+| BOT_COUNT | 6 | Startbots pro Arena; 0–200 |
+| FOOD_COUNT | 900 | Nahrung pro Arena; 0–3000 |
+| MAX_PLAYERS | 40 | Verbundene echte Spieler pro Arena; 1–100, keine garantierte Kapazität |
+| NODE_ENV | nicht gesetzt | production schaltet Demo-Steuerung standardmässig aus |
+| DEMO_CONTROLS | lokal true, production false | Bot-Buttons und schreibende Bot-API aktivieren |
+| ENABLE_METRICS | false | CloudWatch-Metrik alle 60 Sekunden aus Arena-Prozessen |
+| HIGHSCORE_TABLE | leer | Optionaler DynamoDB-Tabellenname |
+| AWS_REGION | us-east-1 | AWS-SDK-Region |
+| ALLOWED_ORIGINS | leer | Zusätzliche erlaubte Browser-Origins, kommagetrennt; derselbe Host ist immer erlaubt |
+| INSTANCE_ID / AVAILABILITY_ZONE | IMDSv2 / local | Optionaler expliziter Override, z. B. für lokale Demos |
+
+Metadaten werden mit IMDSv2 gelesen: Token per PUT, danach Instance-ID und Availability Zone; insgesamt höchstens eine Sekunde Wartezeit. Ohne erreichbare Metadaten steht dort `local`. Die Instance-ID bestimmt eine feste Arena-Farbe. `npm run dev` setzt unterscheidbare lokale Serverkennungen.
+
+## Endpunkte
+
+- GET /health: 200 mit status=ok; während Shutdown 503 mit status=draining.
+- GET /api/stats: instanceId, availabilityZone, players (echte verbundene Spieler), bots, capacity, Farbe, Rolle und draining.
+- GET /api/config: Anzeigename, Rolle, Farben und Demo-Schalter.
+- GET /api/arenas: Arena-Liste mit Erreichbarkeit und Spielerzahlen, ohne interne Endpoints.
+- POST /api/bots?count=50: 1–100 Bots hinzufügen, höchstens 200 insgesamt.
+- DELETE /api/bots: alle Bots entfernen.
+- POST /api/arenas/:id/bots?count=50 und DELETE /api/arenas/:id/bots: dieselben Aktionen über den Web-Prozess.
+- GET /api/highscores: enabled=false ohne DynamoDB; sonst globale Top 10.
+
+Bot-Endpunkte sind Demo-Werkzeuge, keine authentifizierte Administration. Auf einem öffentlichen Server deaktivieren oder separat schützen. Bots führen tatsächliche Bewegung, Nahrungssuche und Kollisionsberechnung aus; es gibt keine künstliche Endlosschleife. Ob das für die gewählte EC2-Grösse einen CPU-Scaling-Schwellwert erreicht, muss Person 2 auf AWS messen. +50 Bots garantiert kein Scaling.
+
+## Multiplayer und Zustand
+
+Der Server simuliert die Arena mit 30 Ticks pro Sekunde und sendet 15 Zustandsupdates pro Sekunde. Clients senden nur Name/Farbe, Steuerrichtung sowie Aktionen wie Teilen. Masse, Positionen, Fressen und Rangliste werden ausschliesslich serverseitig bestimmt. Socket.IO verwendet auf beiden Seiten nur den Transport `websocket`.
+
+Jeder Arena-Prozess hält seinen eigenen Zustand im RAM. Beim Prozessende gehen Nahrung, Positionen und laufende Runden verloren. Bei SIGTERM/SIGINT wird die Arena zuerst als schliessend markiert und eine Wechselmeldung gesendet. Nach 1,2 Sekunden werden Verbindungen geschlossen. Der Client sucht automatisch eine erreichbare Arena und startet dort eine neue Runde. Masse und Position werden nicht übertragen. Im Standalone-Modus hinter einem ALB müssen Person 2s Health Checks und Deregistration dafür sorgen, dass ein anderer gesunder Server erreicht wird; dieser AWS-Ablauf ist lokal nicht verifiziert.
+
+Der Web-Prozess ist bewusst ein zentraler Gateway für die gewählte Architektur. Auch dessen Verfügbarkeit und Skalierung muss Person 2 später berücksichtigen.
+
+## Optionale AWS-Funktionen
+
+Keine Ressourcen werden erstellt. Die Funktionen sind ohne Umgebungsvariablen deaktiviert. Keine Zugangsschlüssel im Code; das SDK benutzt seine normale Credential Chain und auf EC2 die Instanzrolle.
+
+ENABLE_METRICS=true sendet nur aus einer Arena alle 60 Sekunden:
+
+    Namespace: CloudArena
+    MetricName: PlayersOnline
+    Dimension: InstanceId
+    Unit: Count
+    Value: verbundene echte Spieler, ohne Bots
+
+HIGHSCORE_TABLE aktiviert das Speichern von Name, bester Masse der Runde, Arena und Zeitpunkt beim Tod. Die vorgegebene Tabelle braucht einen String-Partition-Key `id`. Benötigte Rechte: dynamodb:PutItem und dynamodb:Scan; für Metriken cloudwatch:PutMetricData. Die Top 10 werden über alle Scan-Seiten berechnet und 15 Sekunden gecacht. Das ist für eine kleine Demo einfach, für grosse Tabellen wäre ein Ranglisten-Index nötig.
+
+Die AWS-Payloads sind mit SDK-Testadaptern geprüft, nicht mit echten AWS-Diensten. Keine AWS-Ressourcen angelegt oder AWS-Schreibaufrufe durchgeführt.
+
+## Prüfen
+
+    npm run check
+    npm test
+    npm run test:browser
+
+Der Browser-Test nutzt eine getrennte Headless-Chrome-Sitzung, drei temporäre Arenas und einen Web-Prozess auf zufälligen Ports. Standard ist ein lokal installiertes Google Chrome; alternativ PLAYWRIGHT_CHROMIUM auf eine passende Chromium-Binary setzen. Keine Nutzung des persönlichen Browserprofils.
+
+Geprüft werden zwei echte Browser-Spieler, Bewegung, Teilung, Bots, getrennte Arenas, Tod/Neustart, automatischer Wechsel, Dash mit Tastatur/Touch und Touch bei 390px Breite. Das zusätzliche Tutorial-Browserskript prüft alle sechs Aufgaben vollständig bei gesperrtem Netzwerk, ohne HTTP- oder WebSocket-Aufrufe während des Tutorials. Für den Tod setzt der Test eine ausdrücklich künstliche Kollisions-Fixture; die angezeigten Testpunkte sind keine regulär erspielten Rekorde. Screenshots liegen in test-results/.
+
+Weitere Tests: Spielregeln, Namensbereinigung, ungültige Eingaben, Spawn-Schutz, Zelllimit, Arena-Isolation, HTTP-Endpunkte, WebSocket-Origin-Prüfung, Metadaten-Fallback und optionale AWS-Payloads. Node-20-Kompatibilität ist separat ausgeführt worden.
+
+## Dateien
+
+- server.js: Start, Umgebungsvariablen, Signale.
+- public/simulation.mjs: gemeinsame reine Spielregeln für Multiplayer und Tutorial.
+- server/engine.mjs: Export derselben Regeln für den Server.
+- public/tutorial.mjs: vollständig lokale Übungswelt und Aufgabenfortschritt.
+- server/app.mjs: HTTP, Socket.IO und Arena-Gateway.
+- server/services.mjs: IMDSv2 und optionale AWS-Aufrufe.
+- public/: HTML, CSS, Canvas-Client; direkt auslieferbar.
+- config/arenas.json: Titel und serverseitige Arena-Liste.
+- scripts/dev.mjs: lokaler Mehrprozess-Start.
+- tests/: automatisierte Tests.
+
+Die erweiterte Version mit Gateway, Arena-Auswahl, Teilung, Tests und optionalen AWS-Funktionen überschreitet die in der Mail als Wunsch genannten 600 Zeilen. Die Logik ist dafür in kleine lesbare Module getrennt, nicht zur Zeilenreduktion zusammengepresst.
