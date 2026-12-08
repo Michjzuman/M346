@@ -78,7 +78,23 @@ try {
   await a.locator('#remove-bots').click();
   await a.waitForFunction(() => document.querySelector('#player-count').textContent.includes('0 Bots'));
   console.log('PASS: Bot-Buttons erzeugen 50 zusätzliche Bots und entfernen sie');
-  await a.mouse.move(720, 500); await a.waitForTimeout(150);
+  // Ungleich grosse Teilzellen als reproduzierbare Steuerungs-Fixture, keine erspielten Punkte.
+  await a.keyboard.press('Escape');
+  player().cells = [36, 144].map((mass, i) => ({ id: ++servers[0].world.serial, x: 800 + i * 600, y: 900, mass, vx: 0, vy: 0, mergeAt: Infinity }));
+  await a.waitForTimeout(900); // Kamera auf die neue Gruppe einpendeln lassen.
+  await a.locator('#respawn').click();
+  const beforeSteering = player().cells.map(cell => ({ x: cell.x, y: cell.y }));
+  await a.mouse.move(720, 800);
+  await a.waitForTimeout(250);
+  const [small, large] = player().cells;
+  assert.ok(player().input.target, 'Der Browser muss Weltziele statt einer gemeinsamen Richtung senden');
+  assert.ok(small.x > beforeSteering[0].x && large.x < beforeSteering[1].x, 'Beide Teilzellen müssen individuell zur Maus laufen');
+  assert.ok(small.y > beforeSteering[0].y && large.y > beforeSteering[1].y);
+  assert.ok(Math.hypot(small.x - beforeSteering[0].x, small.y - beforeSteering[0].y) > Math.hypot(large.x - beforeSteering[1].x, large.y - beforeSteering[1].y) * 1.15);
+  await a.screenshot({ path: new URL('individual-steering-desktop.png', out).pathname });
+  await a.keyboard.press('Escape'); await a.locator('#respawn').click(); await a.waitForTimeout(150);
+  assert.equal(player().input.target, undefined, 'Menü muss das Mausziel löschen');
+  console.log('PASS: Individuelle Maussteuerung pro Teilzelle, grössenabhängige Geschwindigkeit und Stoppen im Menü');
   const magnetBot = prepareMagnet(servers[0], player());
   await a.waitForTimeout(700);
   await a.screenshot({ path: new URL('magnet-bot-desktop.png', out).pathname });
@@ -132,6 +148,11 @@ try {
   await phone.waitForTimeout(500);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   assert.ok(touchPlayer().cells[0].x > touchX + 15, 'Touch muss serverseitige Bewegung auslösen');
+  await phone.waitForTimeout(100);
+  assert.equal(touchPlayer().input.target, undefined, 'Loslassen muss das Touch-Ziel löschen');
+  const stoppedX = touchPlayer().cells[0].x;
+  await phone.waitForTimeout(150);
+  assert.equal(touchPlayer().cells[0].x, stoppedX);
   await phone.locator('#touch-split').tap();
   await phone.waitForFunction(() => document.querySelector('#cell-count').textContent.includes('2'));
   await phone.locator('#touch-dash').tap();

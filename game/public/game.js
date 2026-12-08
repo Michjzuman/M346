@@ -1,4 +1,4 @@
-import { inputVector, chooseArena, centerOf, formatTime } from './client-core.mjs';
+import { inputVector, pointerInput, chooseArena, centerOf, formatTime } from './client-core.mjs';
 import { createTutorial } from './tutorial.mjs';
 import { MAGNET_DURATION, MAGNET_RANGE } from './simulation.mjs';
 const MAGNET_COLOR = '#77e8f2';
@@ -185,18 +185,18 @@ async function bots(method) {
 }
 $('add-bots').onclick = () => bots('POST'); $('remove-bots').onclick = () => bots('DELETE');
 
-function readDirection() {
+function readInput() {
   if (phase !== 'playing') return { x: 0, y: 0 };
   const x = Number(keys.has('ArrowRight') || keys.has('KeyD')) - Number(keys.has('ArrowLeft') || keys.has('KeyA'));
   const y = Number(keys.has('ArrowDown') || keys.has('KeyS')) - Number(keys.has('ArrowUp'));
   if (x || y) return inputVector(x * 110, y * 110);
-  return pointer.active ? inputVector(pointer.x - width / 2, pointer.y - height / 2) : { x: 0, y: 0 };
+  return pointer.active ? pointerInput(pointer.x, pointer.y, camera, width, height) : { x: 0, y: 0 };
 }
 function action(event) {
   if (phase !== 'playing') return;
-  const direction = readDirection();
-  if (tutorial) { tutorial.input(direction); tutorial.action(event); }
-  else if (socket?.connected) { socket.emit('input', direction); socket.emit(event); }
+  const input = readInput();
+  if (tutorial) { tutorial.input(input); tutorial.action(event); }
+  else if (socket?.connected) { socket.emit('input', input); socket.emit(event); }
 }
 $('dash-button').onclick = () => action('dash');
 canvas.addEventListener('pointermove', event => { pointer = { x: event.clientX, y: event.clientY, active: true }; });
@@ -214,9 +214,9 @@ window.addEventListener('keyup', event => keys.delete(event.code));
 window.addEventListener('blur', () => { keys.clear(); pointer.active = false; socket?.emit('input', { x: 0, y: 0 }); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { pointer.active = false; keys.clear(); socket?.emit('input', { x: 0, y: 0 }); } });
 setInterval(() => {
-  const direction = readDirection();
-  if (tutorial) tutorial.input(direction);
-  else if (socket?.connected) socket.volatile.emit('input', direction);
+  const input = readInput();
+  if (tutorial) tutorial.input(input);
+  else if (socket?.connected) socket.volatile.emit('input', input);
 }, 50);
 setInterval(() => { if (socket?.connected) socket.emit('latency', performance.now()); }, 2000);
 

@@ -9,7 +9,7 @@ const center = player => ({ x: player.cells.reduce((s, c) => s + c.x, 0) / playe
 function moveTo(session, point, limit = 500) {
   for (let i = 0; i < limit && !session.view().complete; i++) {
     const p = center(session.world.players.get('tutorial-player'));
-    session.input({ x: (point.x - p.x) / 60, y: (point.y - p.y) / 60 });
+    session.input({ target: { x: point.x, y: point.y } });
     session.tick(1 / 30);
     if (Math.hypot(point.x - p.x, point.y - p.y) < 4) break;
   }

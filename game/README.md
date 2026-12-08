@@ -24,9 +24,9 @@ Für einen Handy-Test im gleichen WLAN die lokale IP des Rechners mit Port 3000 
 ## Spielen
 
 - Namen und Farbe angeben, Arena auswählen, beitreten.
-- Maus oder Touch: in Richtung des Zeigers bewegen. Auf Touch endet die Bewegung beim Loslassen. Alternativ Pfeiltasten; W bleibt die Aktion für Masse abgeben.
+- Maus oder Touch: Jede eigene Teilzelle steuert von ihrem Standort auf denselben Zeigerpunkt zu. Je kleiner die Zelle, desto schneller bewegt sie sich; nahe am Ziel bremst sie individuell ab. Auf Touch endet die Bewegung beim Loslassen. Alternativ Pfeiltasten; W bleibt die Aktion für Masse abgeben.
 - Leertaste bzw. Touch-Button: Zelle teilen. Ab 60 Masse; höchstens 8 Zellen. Nach 12 Sekunden können eigene Zellen wieder verschmelzen.
-- W bzw. Touch-Button: Masse abgeben.
+- W bzw. Touch-Button: Masse abgeben. Teilen, Dash und Abgeben richten sich bei Maus/Touch ebenfalls pro Zelle zum gemeinsamen Ziel aus.
 - Shift bzw. Dash-Button: kurzer Geschwindigkeitsschub in die aktuelle Steuerrichtung. Kostet 5 % der aktuellen Gesamtmasse, proportional pro eigener Zelle. 3 Sekunden Abklingzeit. Der Server prüft Kosten und Cooldown. Bei zu kleinen Zellen ist der Dash gesperrt.
 - Nahrung macht grösser. Gegner können ab 20 % Massenvorsprung und ausreichender Überdeckung gefressen werden.
 - Den hellblauen, zackigen **Magnet-Bot** fressen: 30 Sekunden lang Nahrung im Umkreis anziehen. Der gestrichelte Kreis zeigt die Reichweite; links stehen Countdown und Restzeit-Balken.
@@ -106,7 +106,7 @@ Bot-Endpunkte sind Demo-Werkzeuge, keine authentifizierte Administration. Auf ei
 
 ## Multiplayer und Zustand
 
-Der Server simuliert die Arena mit 30 Ticks pro Sekunde und sendet 15 Zustandsupdates pro Sekunde. Clients senden nur Name/Farbe, Steuerrichtung sowie Aktionen wie Teilen. Masse, Positionen, Fressen und Rangliste werden ausschliesslich serverseitig bestimmt. Socket.IO verwendet auf beiden Seiten nur den Transport `websocket`.
+Der Server simuliert die Arena mit 30 Ticks pro Sekunde und sendet 15 Zustandsupdates pro Sekunde. Clients senden nur Name/Farbe, Maus-/Touch-Ziel in Weltkoordinaten (unter Berücksichtigung von Kameraposition und Zoom), alternativ eine Tastatur-Steuerrichtung sowie Aktionen wie Teilen. Der Server validiert und begrenzt die Ziele auf die Arena und berechnet Richtung, Abbremsen und massenabhängige Geschwindigkeit für jede Teilzelle separat. Im Mausmodus laufen die Zellen zum gemeinsamen Ziel, nicht zum Gruppenmittelpunkt; die normalen Kollisions- und Verschmelzregeln bleiben erhalten. Masse, Positionen, Fressen und Rangliste werden ausschliesslich serverseitig bestimmt. Socket.IO verwendet auf beiden Seiten nur den Transport `websocket`.
 
 Jeder Arena-Prozess hält seinen eigenen Zustand im RAM. Beim Prozessende gehen Nahrung, Positionen und laufende Runden verloren. Bei SIGTERM/SIGINT wird die Arena zuerst als schliessend markiert und eine Wechselmeldung gesendet. Nach 1,2 Sekunden werden Verbindungen geschlossen. Der Client sucht automatisch eine erreichbare Arena und startet dort eine neue Runde. Masse und Position werden nicht übertragen. Im Standalone-Modus hinter einem ALB müssen Person 2s Health Checks und Deregistration dafür sorgen, dass ein anderer gesunder Server erreicht wird; dieser AWS-Ablauf ist lokal nicht verifiziert.
 

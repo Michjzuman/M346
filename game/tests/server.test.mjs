@@ -58,6 +58,26 @@ test('Zwei echte WebSocket-Clients sehen denselben autoritativen Spielzustand', 
   await waitFor(a, 'state', s => s.humans === 1);
 });
 
+test('Gemeinsames Mausziel läuft über das Gateway; Teilzellen bewegen sich individuell', async t => {
+  const arena = await start(t, { mode: 'arena', foodCount: 0 });
+  const web = await start(t, { mode: 'web', arenas: [{ id: 'target', name: 'Ziel', endpoint: arena.url }] });
+  const client = open(t, web.url, '/arena/target');
+  await waitFor(client, 'connect');
+  const welcomed = waitFor(client, 'welcome'); client.emit('join', { name: 'Mausziel' });
+  const { id } = await welcomed;
+  const player = arena.world.players.get(id);
+  player.cells = [36, 144].map((mass, i) => ({ id: ++arena.world.serial, x: 800 + i * 600, y: 900, mass, vx: 0, vy: 0, mergeAt: Infinity }));
+  client.emit('input', { target: { x: 1100, y: 1300 }, speed: 99999, mass: 99999 });
+  const moved = await waitFor(client, 'state', s => s.players.find(p => p.id === id)?.cells[0]?.y > 920);
+  const [small, large] = moved.players.find(p => p.id === id).cells;
+  assert.ok(small.x > 800 && large.x < 1400);
+  assert.ok(small.mass === 36 && large.mass === 144);
+  assert.ok(Math.hypot(small.x - 800, small.y - 900) > Math.hypot(large.x - 1400, large.y - 900) * 1.15);
+  client.emit('input', { x: 0, y: 0 });
+  await waitFor(client, 'state');
+  assert.equal(player.input.target, undefined);
+});
+
 test('Dash läuft über das Gateway serverseitig mit Massekosten und Cooldown', async t => {
   const arena = await start(t, { mode: 'arena', foodCount: 0, arenaId: 'dash' });
   const web = await start(t, { mode: 'web', arenas: [{ id: 'dash', name: 'Dash', endpoint: arena.url }] });

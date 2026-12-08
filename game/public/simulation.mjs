@@ -84,13 +84,40 @@ export function removePlayer(world, id) { world.players.delete(id); }
 
 export function setInput(world, id, input) {
   const player = world.players.get(id);
-  if (!player || !input || !Number.isFinite(input.x) || !Number.isFinite(input.y)) return;
-  // Erst begrenzen, damit selbst extrem grosse, endliche Zahlen keinen Overflow erzeugen.
+  if (!player || !input || typeof input !== 'object') return;
+  if (input.target !== undefined) {
+    if (!input.target || !Number.isFinite(input.target.x) || !Number.isFinite(input.target.y)) return;
+    const target = { x: clamp(input.target.x, 0, world.size), y: clamp(input.target.y, 0, world.size) };
+    player.input = { target };
+    const mass = massOf(player);
+    if (mass > 0) {
+      const center = player.cells.reduce((sum, cell) => ({ x: sum.x + cell.x * cell.mass / mass, y: sum.y + cell.y * cell.mass / mass }), { x: 0, y: 0 });
+      const dx = target.x - center.x, dy = target.y - center.y, length = Math.hypot(dx, dy);
+      if (length > 0.01) player.direction = { x: dx / length, y: dy / length };
+    }
+    return;
+  }
+  if (!Number.isFinite(input.x) || !Number.isFinite(input.y)) return;
+  // Richtungssteuerung bleibt für Tastatur und Bots erhalten. Null löscht auch ein altes Mausziel.
   let x = clamp(input.x, -100, 100), y = clamp(input.y, -100, 100);
   const length = Math.hypot(x, y);
   if (length > 1) { x /= length; y /= length; }
   player.input = { x, y };
   if (length > 0.01) player.direction = { x: x / Math.hypot(x, y), y: y / Math.hypot(x, y) };
+}
+
+function cellInput(player, cell) {
+  if (!player.input.target) return player.input;
+  const dx = player.input.target.x - cell.x, dy = player.input.target.y - cell.y;
+  // Jede Zelle bremst erst in ihrer eigenen Zielnähe ab, nicht relativ zur Bildschirmmitte.
+  const divisor = Math.max(30, radius(cell.mass), Math.hypot(dx, dy));
+  return { x: dx / divisor, y: dy / divisor };
+}
+
+function cellDirection(player, cell) {
+  if (!player.input.target) return player.direction;
+  const input = cellInput(player, cell), length = Math.hypot(input.x, input.y);
+  return length > 0.001 ? { x: input.x / length, y: input.y / length } : player.direction;
 }
 
 export function splitPlayer(world, id) {
@@ -99,12 +126,13 @@ export function splitPlayer(world, id) {
   let changed = false;
   for (const cell of [...player.cells]) {
     if (cell.mass < 60 || player.cells.length >= 8) continue;
+    const direction = cellDirection(player, cell);
     cell.mass /= 2;
     cell.mergeAt = world.time + 12;
     const r = radius(cell.mass);
     player.cells.push({
-      id: ++world.serial, x: cell.x + player.direction.x * r, y: cell.y + player.direction.y * r,
-      mass: cell.mass, vx: player.direction.x * 620, vy: player.direction.y * 620,
+      id: ++world.serial, x: cell.x + direction.x * r, y: cell.y + direction.y * r,
+      mass: cell.mass, vx: direction.x * 620, vy: direction.y * 620,
       mergeAt: world.time + 12,
     });
     changed = true;
@@ -119,9 +147,10 @@ export function dashPlayer(world, id) {
   if (!player?.cells.length || player.botKind === 'magnet' || world.time - player.dashAt < DASH_COOLDOWN) return false;
   if (player.cells.some(cell => cell.mass * (1 - DASH_COST) < 16)) return false;
   for (const cell of player.cells) {
+    const direction = cellDirection(player, cell);
     cell.mass *= 1 - DASH_COST;
-    cell.vx = player.direction.x * 920;
-    cell.vy = player.direction.y * 920;
+    cell.vx = direction.x * 920;
+    cell.vy = direction.y * 920;
   }
   player.dashAt = world.time;
   player.dashUntil = world.time + 0.4;
@@ -134,11 +163,12 @@ export function ejectMass(world, id) {
   let changed = false;
   for (const cell of player.cells) {
     if (cell.mass < 40) continue;
+    const direction = cellDirection(player, cell);
     cell.mass -= 8;
     const r = radius(cell.mass) + 18;
     const item = {
-      id: ++world.serial, x: cell.x + player.direction.x * r, y: cell.y + player.direction.y * r,
-      mass: 6, color: player.color, vx: player.direction.x * 430, vy: player.direction.y * 430,
+      id: ++world.serial, x: cell.x + direction.x * r, y: cell.y + direction.y * r,
+      mass: 6, color: player.color, vx: direction.x * 430, vy: direction.y * 430,
       owner: id, unlockAt: world.time + 0.8, expiresAt: world.time + 25,
     };
     world.food.set(item.id, item);
@@ -184,11 +214,13 @@ function think(world, player) {
 function moveAndMerge(world, player, dt) {
   const center = player.cells.reduce((point, c) => ({ x: point.x + c.x / player.cells.length, y: point.y + c.y / player.cells.length }), { x: 0, y: 0 });
   for (const cell of player.cells) {
-    const speed = 215 / Math.pow(Math.max(36, cell.mass) / 36, 0.16);
+    const speed = 215 / Math.pow(Math.max(16, cell.mass) / 36, 0.16);
+    const input = cellInput(player, cell);
     const canMerge = world.time >= cell.mergeAt;
-    const attraction = canMerge && player.cells.length > 1 ? 1.6 : 0;
-    cell.x += (player.input.x * speed + cell.vx + (center.x - cell.x) * attraction) * dt;
-    cell.y += (player.input.y * speed + cell.vy + (center.y - cell.y) * attraction) * dt;
+    // Bei Maussteuerung treffen sich die Zellen am Ziel statt zum Gruppenmittelpunkt gezogen zu werden.
+    const attraction = !player.input.target && canMerge && player.cells.length > 1 ? 1.6 : 0;
+    cell.x += (input.x * speed + cell.vx + (center.x - cell.x) * attraction) * dt;
+    cell.y += (input.y * speed + cell.vy + (center.y - cell.y) * attraction) * dt;
     cell.vx *= Math.exp(-6 * dt); cell.vy *= Math.exp(-6 * dt);
     if (cell.mass > 160) cell.mass -= (cell.mass - 160) * 0.008 * dt;
   }
