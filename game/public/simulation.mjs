@@ -2,6 +2,10 @@
 export const COLORS = ['#b5ed72', '#77d8e8', '#b3a0ff', '#ffb27d', '#fa91af', '#f0d96f'];
 export const DASH_COST = 0.05;
 export const DASH_COOLDOWN = 3;
+export const MAGNET_DURATION = 30;
+// Reichweite ab Zellrand; Nahrung bewegt sich mit begrenzter Geschwindigkeit zur nächsten Magnetzelle.
+export const MAGNET_RANGE = 220;
+const MAGNET_PULL_SPEED = 320;
 export const radius = mass => Math.sqrt(mass) * 4;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const massOf = player => player.cells.reduce((sum, cell) => sum + cell.mass, 0);
@@ -18,7 +22,7 @@ function randomGenerator(seed) {
   };
 }
 
-export function createWorld({ size = 4200, foodCount = 1200, botCount = 8, seed = Date.now(), maxPlayers = 40 } = {}) {
+export function createWorld({ size = 4200, foodCount = 1200, botCount = 8, magnetBotCount = 1, seed = Date.now(), maxPlayers = 40 } = {}) {
   const world = {
     size, foodCount, maxPlayers, time: 0, serial: 0,
     players: new Map(), food: new Map(), random: randomGenerator(seed),
@@ -29,6 +33,7 @@ export function createWorld({ size = 4200, foodCount = 1200, botCount = 8, seed 
     const bot = addPlayer(world, `bot-${i}`, names[i % names.length], i % COLORS.length, true);
     bot.cells[0].mass = 40 + world.random() * 100;
   }
+  for (let i = 0; i < magnetBotCount; i++) addPlayer(world, `magnet-bot-${i}`, 'Magnet', 1, true, 'magnet');
   return world;
 }
 
@@ -57,17 +62,19 @@ function spawnPoint(world) {
   return best;
 }
 
-export function addPlayer(world, id, name, color = 0, bot = false) {
+export function addPlayer(world, id, name, color = 0, bot = false, botKind = null) {
   const existing = world.players.get(id);
   if (existing?.cells.length) return existing;
   const point = spawnPoint(world);
+  const initialMass = bot && botKind === 'magnet' ? 36 : 64;
   const cleanName = typeof name === 'string' ? name.replace(/[\x00-\x1f\x7f-\x9f]/g, '').trim().slice(0, 18) : '';
   const player = {
     id, name: cleanName || 'Gast', color: Number.isInteger(color) ? clamp(color, 0, COLORS.length - 1) : 0,
-    bot, cells: [{ id: ++world.serial, ...point, mass: 64, vx: 0, vy: 0, mergeAt: 0 }],
+    bot, botKind: bot && botKind === 'magnet' ? 'magnet' : null,
+    cells: [{ id: ++world.serial, ...point, mass: initialMass, vx: 0, vy: 0, mergeAt: 0 }],
     input: { x: 0, y: 0 }, direction: { x: 1, y: 0 }, protectedUntil: world.time + 3,
-    splitAt: -Infinity, ejectAt: -Infinity, dashAt: -Infinity, dashUntil: 0, bornAt: world.time, kills: 0, best: 64, killedBy: null,
-    thinkAt: 0, respawnAt: 0,
+    splitAt: -Infinity, ejectAt: -Infinity, dashAt: -Infinity, dashUntil: 0, bornAt: world.time, kills: 0, best: initialMass, killedBy: null,
+    thinkAt: 0, respawnAt: 0, magnetUntil: 0,
   };
   world.players.set(id, player);
   return player;
@@ -88,7 +95,7 @@ export function setInput(world, id, input) {
 
 export function splitPlayer(world, id) {
   const player = world.players.get(id);
-  if (!player || world.time - player.splitAt < 0.65) return false;
+  if (!player || player.botKind === 'magnet' || world.time - player.splitAt < 0.65) return false;
   let changed = false;
   for (const cell of [...player.cells]) {
     if (cell.mass < 60 || player.cells.length >= 8) continue;
@@ -109,7 +116,7 @@ export function splitPlayer(world, id) {
 // Dash-Kosten gelten proportional für jede eigene Zelle; Client-Werte werden nicht verwendet.
 export function dashPlayer(world, id) {
   const player = world.players.get(id);
-  if (!player?.cells.length || world.time - player.dashAt < DASH_COOLDOWN) return false;
+  if (!player?.cells.length || player.botKind === 'magnet' || world.time - player.dashAt < DASH_COOLDOWN) return false;
   if (player.cells.some(cell => cell.mass * (1 - DASH_COST) < 16)) return false;
   for (const cell of player.cells) {
     cell.mass *= 1 - DASH_COST;
@@ -123,7 +130,7 @@ export function dashPlayer(world, id) {
 
 export function ejectMass(world, id) {
   const player = world.players.get(id);
-  if (!player || world.time - player.ejectAt < 0.2 || world.food.size > world.foodCount + 350) return false;
+  if (!player || player.botKind === 'magnet' || world.time - player.ejectAt < 0.2 || world.food.size > world.foodCount + 350) return false;
   let changed = false;
   for (const cell of player.cells) {
     if (cell.mass < 40) continue;
@@ -144,6 +151,13 @@ export function ejectMass(world, id) {
 function think(world, player) {
   if (world.time < player.thinkAt) return;
   player.thinkAt = world.time + 0.25 + world.random() * 0.2;
+  if (player.botKind === 'magnet') {
+    // Langsam umherstreifen, ohne Nahrung zu sammeln oder andere Spieler zu jagen.
+    player.thinkAt = world.time + 1.5;
+    const angle = world.random() * Math.PI * 2;
+    setInput(world, player.id, { x: Math.cos(angle) * 0.55, y: Math.sin(angle) * 0.55 });
+    return;
+  }
   const cell = player.cells[0];
   let target = null;
   let nearest = Infinity;
@@ -212,20 +226,34 @@ export function step(world, dt) {
   world.time += dt;
   for (const player of world.players.values()) {
     if (!player.cells.length) {
-      if (player.bot && world.time > player.respawnAt) addPlayer(world, player.id, player.name, player.color, true);
+      if (player.bot && world.time > player.respawnAt) addPlayer(world, player.id, player.name, player.color, true, player.botKind);
       continue;
     }
     if (player.bot) think(world, player);
     moveAndMerge(world, player, dt);
   }
+  const magnets = [...world.players.values()].filter(player => player.cells.length && world.time < player.magnetUntil);
   for (const [id, item] of world.food) {
     if (item.expiresAt && world.time > item.expiresAt) { world.food.delete(id); continue; }
     item.x = clamp(item.x + item.vx * dt, 10, world.size - 10);
     item.y = clamp(item.y + item.vy * dt, 10, world.size - 10);
     item.vx *= Math.exp(-5 * dt); item.vy *= Math.exp(-5 * dt);
+    let target = null, nearestGap = MAGNET_RANGE, targetDistance = 0;
+    for (const player of magnets) {
+      if (item.owner === player.id && world.time < item.unlockAt) continue;
+      for (const cell of player.cells) {
+        const d = distance(cell, item), gap = d - radius(cell.mass);
+        if (gap <= nearestGap) { target = cell; nearestGap = gap; targetDistance = d; }
+      }
+    }
+    if (target && targetDistance > 0) {
+      const pull = Math.min(1, MAGNET_PULL_SPEED * dt / targetDistance);
+      item.x += (target.x - item.x) * pull;
+      item.y += (target.y - item.y) * pull;
+    }
     let eaten = false;
     for (const player of world.players.values()) {
-      if (item.owner === player.id && world.time < item.unlockAt) continue;
+      if (player.botKind === 'magnet' || (item.owner === player.id && world.time < item.unlockAt)) continue;
       for (const cell of player.cells) {
         if (Math.abs(cell.x - item.x) > radius(cell.mass)) continue;
         if (distance(cell, item) < radius(cell.mass)) {
@@ -251,11 +279,14 @@ export function step(world, dt) {
           if (eater.mass < prey.mass * 1.2 || distance(eater, prey) > radius(eater.mass) - radius(prey.mass) * 0.4) continue;
           const winner = eater === ac ? a : b;
           const loser = winner === a ? b : a;
+          if (winner.botKind === 'magnet') continue;
           eater.mass += prey.mass;
           loser.cells.splice(loser.cells.indexOf(prey), 1);
           if (!loser.cells.length) {
             loser.killedBy = winner.name;
-            loser.respawnAt = world.time + 3;
+            loser.respawnAt = world.time + (loser.botKind === 'magnet' ? 8 : 3);
+            loser.magnetUntil = 0;
+            if (loser.botKind === 'magnet') winner.magnetUntil = world.time + MAGNET_DURATION;
             winner.kills++;
           }
         }
@@ -268,13 +299,14 @@ export function step(world, dt) {
 
 export function snapshot(world) {
   const players = [...world.players.values()].map(player => ({
-    id: player.id, name: player.name, color: player.color, bot: player.bot,
+    id: player.id, name: player.name, color: player.color, bot: player.bot, botKind: player.botKind,
+    magnetRemaining: player.cells.length ? Math.max(0, +(player.magnetUntil - world.time).toFixed(2)) : 0,
     cells: player.cells.map(cell => ({ id: cell.id, x: +cell.x.toFixed(1), y: +cell.y.toFixed(1), mass: +cell.mass.toFixed(1), mergeIn: Math.max(0, +(cell.mergeAt - world.time).toFixed(1)) })),
     mass: Math.round(massOf(player)), kills: player.kills, best: Math.round(player.best),
     aliveFor: Math.floor(world.time - player.bornAt), protected: player.protectedUntil > world.time,
     killedBy: player.killedBy, dashing: world.time < player.dashUntil,
     dashReadyIn: Math.max(0, +(player.dashAt + DASH_COOLDOWN - world.time).toFixed(1)),
-    canDash: player.cells.length > 0 && player.cells.every(cell => cell.mass * (1 - DASH_COST) >= 16),
+    canDash: player.botKind !== 'magnet' && player.cells.length > 0 && player.cells.every(cell => cell.mass * (1 - DASH_COST) >= 16),
   }));
   return {
     type: 'state', time: +world.time.toFixed(2), size: world.size,

@@ -1,5 +1,7 @@
 import { inputVector, chooseArena, centerOf, formatTime } from './client-core.mjs';
 import { createTutorial } from './tutorial.mjs';
+import { MAGNET_DURATION, MAGNET_RANGE } from './simulation.mjs';
+const MAGNET_COLOR = '#77e8f2';
 const $ = id => document.getElementById(id);
 const canvas = $('world'), ctx = canvas.getContext('2d'), mini = $('minimap').getContext('2d');
 let colors = ['#b5ed72', '#77d8e8', '#b3a0ff', '#ffb27d', '#fa91af', '#f0d96f'];
@@ -59,7 +61,7 @@ function connectArena(arena) {
   disconnect(); tutorial = null; document.body.classList.remove('tutorial'); $('tutorial-panel').hidden = true; $('demo-controls').hidden = !demoEnabled; clearTimeout(migrationTimer); selected = arena.id; state = null; playerId = ''; positions.clear(); firstFrame = true; menuOpen = false;
   pointer = { x: width / 2, y: height / 2, active: false }; setPhase('connecting');
   $('lobby').hidden = true; $('hud').hidden = false; $('overlay').hidden = true; document.body.classList.add('playing');
-  $('arena-label').textContent = 'Verbinde mit ' + arena.name; $('mass').textContent = '—'; $('instance-label').textContent = '';
+  $('arena-label').textContent = 'Verbinde mit ' + arena.name; $('mass').textContent = '—'; $('instance-label').textContent = ''; $('magnet-status').hidden = true;
   document.documentElement.style.setProperty('--arena', arena.color || colors[0]);
   const connection = io(arena.namespace || '/', { transports: ['websocket'], reconnection: false, forceNew: true, timeout: 5000 }); socket = connection;
   connection.on('connect', () => connection.emit('join', { name: $('nickname').value.trim() || 'Gast', color }));
@@ -219,6 +221,12 @@ setInterval(() => {
 setInterval(() => { if (socket?.connected) socket.emit('latency', performance.now()); }, 2000);
 
 function updateHud(me) {
+  const magnetRemaining = me.magnetRemaining || 0;
+  const hadMagnet = !$('magnet-status').hidden;
+  $('magnet-status').hidden = magnetRemaining <= 0 || !me.cells.length;
+  $('magnet-time').textContent = `${Math.ceil(magnetRemaining)} s`;
+  $('magnet-progress').max = MAGNET_DURATION; $('magnet-progress').value = magnetRemaining;
+  if (magnetRemaining > 0 && !hadMagnet) toast('Magnet aktiv! Nahrung im Umkreis wird 30 Sekunden lang angezogen.');
   $('mass').textContent = me.mass; $('cell-count').textContent = `${me.cells.length} ${me.cells.length === 1 ? 'Zelle' : 'Zellen'}`;
   $('player-count').textContent = `${state.humans} Spieler · ${state.bots} Bots`; $('protection').hidden = !me.protected || !me.cells.length;
   const localInfo = tutorial?.view();
@@ -250,6 +258,16 @@ function updateHud(me) {
 }
 function resize() { width = innerWidth; height = innerHeight; const dpr = Math.min(devicePixelRatio || 1, 2); canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
 window.addEventListener('resize', resize); resize();
+function traceCell(context, x, y, r, spiky, rotation = 0) {
+  context.beginPath();
+  if (!spiky) { context.arc(x, y, r, 0, Math.PI * 2); return; }
+  for (let i = 0; i < 24; i++) {
+    const angle = rotation + i * Math.PI / 12, length = r * (i % 2 ? 0.84 : 1.15);
+    const px = x + Math.cos(angle) * length, py = y + Math.sin(angle) * length;
+    if (i === 0) context.moveTo(px, py); else context.lineTo(px, py);
+  }
+  context.closePath();
+}
 let lastFrame = performance.now();
 function draw(now) {
   requestAnimationFrame(draw); const dt = Math.min(0.05, (now - lastFrame) / 1000); lastFrame = now;
@@ -290,25 +308,38 @@ function draw(now) {
   const aliveIds = new Set();
   const cells = state.players.flatMap(player => player.cells.map(cell => ({ ...cell, player }))).sort((a, b) => a.mass - b.mass);
   for (const cell of cells) {
-    const r = Math.sqrt(cell.mass) * 4, hex = colors[cell.player.color]; aliveIds.add(cell.id);
+    const spiky = cell.player.botKind === 'magnet';
+    const r = Math.sqrt(cell.mass) * 4, hex = spiky ? MAGNET_COLOR : colors[cell.player.color]; aliveIds.add(cell.id);
     const position = positions.get(cell.id) || { x: cell.x, y: cell.y, r };
     const smooth = 1 - Math.exp(-15 * dt); position.x += (cell.x - position.x) * smooth; position.y += (cell.y - position.y) * smooth; position.r += (r - position.r) * smooth; positions.set(cell.id, position);
-    if (position.x + r < left || position.x - r > right || position.y + r < top || position.y - r > bottom) continue;
+    const hasMagnet = cell.player.magnetRemaining > 0;
+    const visibleRadius = position.r + (hasMagnet ? MAGNET_RANGE : spiky ? r * 0.15 : 0);
+    if (position.x + visibleRadius < left || position.x - visibleRadius > right || position.y + visibleRadius < top || position.y - visibleRadius > bottom) continue;
     const own = cell.player.id === playerId;
+    if (hasMagnet) {
+      const reach = position.r + MAGNET_RANGE;
+      const glow = ctx.createRadialGradient(position.x, position.y, position.r, position.x, position.y, reach);
+      glow.addColorStop(0, MAGNET_COLOR + '22'); glow.addColorStop(1, MAGNET_COLOR + '03');
+      ctx.beginPath(); ctx.arc(position.x, position.y, reach, 0, Math.PI * 2); ctx.fillStyle = glow; ctx.fill();
+      ctx.strokeStyle = MAGNET_COLOR + (own ? '88' : '44'); ctx.lineWidth = 1.5 / camera.zoom;
+      ctx.setLineDash([8, 12]); ctx.lineDashOffset = -now / 100; ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    }
     if (cell.player.dashing) { ctx.beginPath(); ctx.moveTo(position.x, position.y); ctx.lineTo(position.x - (cell.x - position.x) * 3, position.y - (cell.y - position.y) * 3); ctx.lineWidth = position.r * 1.5; ctx.strokeStyle = hex + '55'; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt'; }
     ctx.globalAlpha = cell.player.protected ? 0.72 + Math.sin(now / 180) * 0.12 : 1;
-    ctx.beginPath(); ctx.arc(position.x, position.y, position.r, 0, Math.PI * 2); ctx.fillStyle = hex; ctx.fill();
-    ctx.strokeStyle = own ? '#edfddad0' : '#10181035'; ctx.lineWidth = own ? 3 / camera.zoom : 4; ctx.stroke();
+    traceCell(ctx, position.x, position.y, position.r, spiky, now / 12000); ctx.fillStyle = hex; ctx.fill();
+    ctx.strokeStyle = spiky || hasMagnet ? '#d6fcff' : own ? '#edfddad0' : '#10181035'; ctx.lineWidth = own || spiky ? 3 / camera.zoom : 4; ctx.stroke();
     if (cell.player.protected) { ctx.beginPath(); ctx.setLineDash([6, 5]); ctx.arc(position.x, position.y, position.r + 7, 0, Math.PI * 2); ctx.lineWidth = 1.3 / camera.zoom; ctx.strokeStyle = hex; ctx.stroke(); ctx.setLineDash([]); }
     ctx.globalAlpha = 1; ctx.fillStyle = '#182514'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.font = `600 ${Math.max(11, Math.min(25, r * 0.32))}px system-ui`; ctx.fillText(cell.player.name, position.x, position.y - r * 0.08, r * 1.6);
-    if (r > 24) { ctx.globalAlpha = 0.6; ctx.font = `${Math.max(8, r * 0.17)}px system-ui`; ctx.fillText(cell.player.bot ? 'BOT' : Math.round(cell.mass), position.x, position.y + r * 0.32); ctx.globalAlpha = 1; }
+    if (r > 24 || spiky) { ctx.globalAlpha = 0.6; ctx.font = `${Math.max(8, r * 0.17)}px system-ui`; ctx.fillText(spiky ? 'BOT · 30 s' : cell.player.bot ? 'BOT' : Math.round(cell.mass), position.x, position.y + r * 0.32, r * 1.7); ctx.globalAlpha = 1; }
   }
   for (const id of positions.keys()) if (!aliveIds.has(id)) positions.delete(id);
   ctx.restore();
   mini.clearRect(0, 0, 150, 150); mini.fillStyle = '#263322'; mini.fillRect(0, 0, 150, 150);
   for (const player of state.players) for (const cell of player.cells) {
-    mini.fillStyle = player.id === playerId ? '#e5ffd0' : colors[player.color] + '88'; mini.beginPath(); mini.arc(cell.x / state.size * 150, cell.y / state.size * 150, player.id === playerId ? 4 : 2, 0, Math.PI * 2); mini.fill();
+    const spiky = player.botKind === 'magnet';
+    mini.fillStyle = player.id === playerId ? '#e5ffd0' : spiky ? MAGNET_COLOR : colors[player.color] + '88';
+    traceCell(mini, cell.x / state.size * 150, cell.y / state.size * 150, player.id === playerId || spiky ? 4 : 2, spiky); mini.fill();
   }
   mini.strokeStyle = '#b5ed7244'; mini.lineWidth = 1; mini.strokeRect(Math.max(0, left) / state.size * 150, Math.max(0, top) / state.size * 150, (Math.min(state.size, right) - Math.max(0, left)) / state.size * 150, (Math.min(state.size, bottom) - Math.max(0, top)) / state.size * 150);
   if (!tutorial && performance.now() - lastStateAt > 4000 && phase === 'playing') migrate('Der Arena-Server antwortet nicht mehr.');

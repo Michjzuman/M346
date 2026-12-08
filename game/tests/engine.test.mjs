@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 const engine = await import('../server/engine.mjs').catch(() => ({}));
 const makeWorld = (options = {}) => {
   assert.equal(typeof engine.createWorld, 'function', 'Die Arena-Spielsimulation fehlt noch');
-  return engine.createWorld({ foodCount: 0, botCount: 0, seed: 42, ...options });
+  return engine.createWorld({ foodCount: 0, botCount: 0, magnetBotCount: 0, seed: 42, ...options });
 };
 const totalMass = player => player.cells.reduce((sum, cell) => sum + cell.mass, 0);
 const advance = (world, seconds) => {

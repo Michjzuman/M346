@@ -3,7 +3,18 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { createGameServer } from '../server/app.mjs';
-import { addPlayer } from '../server/engine.mjs';
+import { addPlayer, radius, MAGNET_RANGE } from '../server/engine.mjs';
+
+// Künstliche Power-up-Fixture: feste Positionen, keine regulär erspielten Punkte.
+function prepareMagnet(arena, player) {
+  player.cells = [player.cells[0]];
+  Object.assign(player.cells[0], { x: 1000, y: 1000, mass: 100, vx: 0, vy: 0 });
+  player.protectedUntil = 0; player.dashUntil = 0;
+  const bot = addPlayer(arena.world, 'fixture-magnet-' + player.id, 'Magnet', 1, true, 'magnet');
+  bot.protectedUntil = 0; bot.thinkAt = Infinity;
+  Object.assign(bot.cells[0], { x: 1140, y: 1000 });
+  return bot;
+}
 
 const servers = [];
 const out = new URL('../test-results/', import.meta.url);
@@ -63,10 +74,28 @@ try {
   await a.screenshot({ path: new URL('game-desktop.png', out).pathname });
   console.log('PASS: Zwei Browser-Spieler in derselben Arena sichtbar');
   await a.locator('#add-bots').click();
-  await a.waitForFunction(() => document.querySelector('#player-count').textContent.includes('53 Bots'));
+  await a.waitForFunction(() => document.querySelector('#player-count').textContent.includes('54 Bots'));
   await a.locator('#remove-bots').click();
   await a.waitForFunction(() => document.querySelector('#player-count').textContent.includes('0 Bots'));
   console.log('PASS: Bot-Buttons erzeugen 50 zusätzliche Bots und entfernen sie');
+  await a.mouse.move(720, 500); await a.waitForTimeout(150);
+  const magnetBot = prepareMagnet(servers[0], player());
+  await a.waitForTimeout(700);
+  await a.screenshot({ path: new URL('magnet-bot-desktop.png', out).pathname });
+  Object.assign(magnetBot.cells[0], { x: player().cells[0].x, y: player().cells[0].y });
+  await a.locator('#magnet-status').waitFor({ state: 'visible' });
+  assert.equal(await a.locator('#magnet-time').textContent(), '30 s');
+  const cell = player().cells[0];
+  const pellet = { id: ++servers[0].world.serial, x: cell.x + radius(cell.mass) + MAGNET_RANGE - 20, y: cell.y, mass: 2, color: 1, vx: 0, vy: 0 };
+  servers[0].world.food.set(pellet.id, pellet);
+  const pelletX = pellet.x;
+  await a.waitForTimeout(150);
+  assert.ok(pellet.x < pelletX, 'Magnet muss Nahrung auf dem Server heranziehen');
+  await a.screenshot({ path: new URL('magnet-active-desktop.png', out).pathname });
+  assert.ok(await a.locator('#magnet-progress').evaluate(el => el.value > 0 && el.value <= 30));
+  servers[0].world.time = player().magnetUntil;
+  await a.locator('#magnet-status').waitFor({ state: 'hidden' });
+  console.log('PASS: Zackiger Spezial-Bot, Magnet-Countdown, Nahrungssog und Ablauf im Desktop-Browser');
   // Reproduzierbare Tod-Fixture; kein manuell erspieltes Ergebnis.
   const me = player(); me.protectedUntil = 0;
   const enemy = addPlayer(servers[0].world, 'fixture-enemy', 'Test-Gegner', 2, true);
@@ -110,6 +139,16 @@ try {
   assert.ok(Number.isFinite(touchPlayer().dashAt));
   assert.equal(await phone.locator('#touch-dash').isDisabled(), true);
   await phone.screenshot({ path: new URL('game-mobile.png', out).pathname });
+  const mobileBot = prepareMagnet(servers[1], touchPlayer());
+  Object.assign(mobileBot.cells[0], { x: touchPlayer().cells[0].x, y: touchPlayer().cells[0].y });
+  await phone.locator('#magnet-status').waitFor({ state: 'visible' });
+  assert.ok(await phone.locator('#magnet-status').evaluate(el => {
+    const bounds = el.getBoundingClientRect(); return bounds.left >= 0 && bounds.right <= innerWidth;
+  }), 'Magnet-Anzeige muss auf 390px ins Bild passen');
+  await phone.waitForTimeout(700);
+  await phone.screenshot({ path: new URL('magnet-active-mobile.png', out).pathname });
+  servers[1].world.time = touchPlayer().magnetUntil;
+  await phone.locator('#magnet-status').waitFor({ state: 'hidden' });
   assert.deepEqual(errors, [], 'Keine JavaScript-Laufzeitfehler');
   console.log('PASS: 390px-Handy, Touch-Bewegung und Teilung; keine JavaScript-Fehler');
   console.log('Screenshots:', out.pathname);

@@ -22,7 +22,7 @@
       <section class="intro">
         <div class="eyebrow"><span class="small-line"></span> MULTIPLAYER · ECHTZEIT</div>
         <h1>Arena auswählen.<br><span>Spiel starten.</span></h1>
-        <p class="description">Sammle Nahrung und wachse.<br>Grössere Zellen können kleinere Gegner fressen.</p>
+        <p class="description">Sammle Nahrung und wachse.<br>Grössere Zellen können kleinere Gegner fressen.<br><span class="magnet-hint">Zackiger Magnet-Bot: Fressen gibt 30 Sekunden Nahrungsmagnet.</span></p>
         <form id="join-form">
           <div class="field-heading"><label for="nickname">Dein Name</label><span>01 / IDENTITÄT</span></div>
           <div class="identity-row"><input id="nickname" name="nickname" maxlength="18" placeholder="Wie sollen wir dich nennen?" autocomplete="nickname" value="" aria-label="Dein Spielername"><div id="colors" class="colors" role="group" aria-label="Zellenfarbe"></div></div>
@@ -43,7 +43,7 @@
       <div class="arena-banner panel"><span class="status-dot"></span><strong id="arena-label">Arena</strong><span id="player-count"></span><small id="instance-label"></small></div>
       <button id="leave" class="icon-button" aria-label="Arena verlassen">↗ <span>Verlassen</span></button>
     </div>
-    <div class="score-panel panel"><span class="eyebrow">DEINE MASSE</span><strong id="mass">64</strong><div><span id="cell-count">1 Zelle</span><span id="ping">– ms</span></div><div id="dash-status">Dash bereit · 5 % Masse</div></div>
+    <div class="score-panel panel"><span class="eyebrow">DEINE MASSE</span><strong id="mass">64</strong><div><span id="cell-count">1 Zelle</span><span id="ping">– ms</span></div><div id="dash-status">Dash bereit · 5 % Masse</div><div id="magnet-status" hidden><span>MAGNET</span><b id="magnet-time">30 s</b><progress id="magnet-progress" max="30" value="30" aria-label="Verbleibende Magnet-Dauer"></progress></div></div>
     <aside class="leaderboard panel"><div class="field-heading"><span>Rangliste</span><span>TOP 5</span></div><ol id="ranking"></ol><div id="own-rank"></div></aside>
     <div class="game-bottom"><div class="hints panel"><kbd>SPACE</kbd> Teilen <kbd>W</kbd> Abgeben <kbd>ESC</kbd> Menü</div><button id="dash-button" class="dash-button panel" type="button">Dash · 5 % <kbd>SHIFT</kbd></button><div id="demo-controls" class="panel" hidden><button id="add-bots">+50 Bots</button><button id="remove-bots">Bots entfernen</button></div></div>
     <div class="minimap panel"><canvas id="minimap" width="150" height="150" aria-label="Minikarte"></canvas><span>ARENA</span></div>

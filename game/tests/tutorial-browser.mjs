@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createGameServer } from '../server/app.mjs';
 
-const server = await createGameServer({ metadata: { instanceId: 'local-tutorial-test', availabilityZone: 'local' }, botCount: 0, foodCount: 0 });
+const server = await createGameServer({ metadata: { instanceId: 'local-tutorial-test', availabilityZone: 'local' }, botCount: 0, magnetBotCount: 0, foodCount: 0 });
 let browser;
 try {
   await server.listen(0, '127.0.0.1');

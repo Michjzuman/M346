@@ -29,10 +29,19 @@ Für einen Handy-Test im gleichen WLAN die lokale IP des Rechners mit Port 3000 
 - W bzw. Touch-Button: Masse abgeben.
 - Shift bzw. Dash-Button: kurzer Geschwindigkeitsschub in die aktuelle Steuerrichtung. Kostet 5 % der aktuellen Gesamtmasse, proportional pro eigener Zelle. 3 Sekunden Abklingzeit. Der Server prüft Kosten und Cooldown. Bei zu kleinen Zellen ist der Dash gesperrt.
 - Nahrung macht grösser. Gegner können ab 20 % Massenvorsprung und ausreichender Überdeckung gefressen werden.
+- Den hellblauen, zackigen **Magnet-Bot** fressen: 30 Sekunden lang Nahrung im Umkreis anziehen. Der gestrichelte Kreis zeigt die Reichweite; links stehen Countdown und Restzeit-Balken.
 - Drei Sekunden Startschutz. Nach dem Tod sofort neu starten.
 - Escape / Verlassen: Spielmenü. Das ist keine Pause; zum tatsächlichen Verlassen „Zur Arena-Auswahl“ wählen.
 - Top 5, eigene Platzierung, Masse, Ping, Minikarte und Serverkennung werden angezeigt.
 - Bots sind in Rangliste und Spielerzahlen ausdrücklich als Bots gekennzeichnet.
+
+## Magnet-Power-up
+
+Jede Multiplayer-Arena startet zusätzlich zu den normalen Bots mit einem Magnet-Bot. Er ist sternförmig mit zwölf Zacken, heisst „Magnet“ und ist auf der Minikarte hellblau hervorgehoben. Er streift langsam umher, bleibt bei 36 Masse und frisst selbst weder Nahrung noch Spieler. Zum Fressen gelten die normalen Grössen- und Startschutzregeln. Nach dem Fressen erscheint er nach 8 Sekunden an einem neuen Spawnpunkt wieder; „Bots entfernen“ entfernt auch den Spezial-Bot.
+
+Der Magnet zieht Nahrung bis **220 Spieleinheiten ab dem Rand jeder eigenen Zelle** mit begrenzter Geschwindigkeit heran. Die Nahrung zählt erst beim tatsächlichen Einsammeln; Gegner werden nicht angezogen. Bei überlappenden Magnetfeldern entscheidet der nächste Zellrand. Die Sperrzeit für frisch selbst abgegebene Masse bleibt gültig.
+
+Die Wirkung dauert **30 Sekunden**, gilt auch nach dem Teilen für alle eigenen Zellen und endet beim Tod oder Arena-Wechsel. Ein weiterer Magnet-Bot setzt die verbleibende Zeit wieder auf 30 Sekunden, statt sie aufzuaddieren. Alle Regeln und die Restzeit werden vom Server bestimmt. `MAGNET_DURATION` und `MAGNET_RANGE` in `public/simulation.mjs` steuern Dauer und Reichweite.
 
 ## Lokales Tutorial
 
@@ -69,7 +78,7 @@ Für die ursprünglich gewünschte separate Webseiten-Instanz gibt es zusätzlic
 | GAME_TITLE | cloud-arena | Anzeigename; Titel und Header werden daraus gesetzt |
 | ARENA_ID | local | Eindeutiger lokaler Bezeichner |
 | ARENAS_JSON | config/arenas.json | JSON-Array mit id, name, endpoint für den Web-Prozess |
-| BOT_COUNT | 6 | Startbots pro Arena; 0–200 |
+| BOT_COUNT | 6 | Normale Startbots pro Arena; 0–200, zusätzlich ein Magnet-Bot |
 | FOOD_COUNT | 900 | Nahrung pro Arena; 0–3000 |
 | MAX_PLAYERS | 40 | Verbundene echte Spieler pro Arena; 1–100, keine garantierte Kapazität |
 | NODE_ENV | nicht gesetzt | production schaltet Demo-Steuerung standardmässig aus |
@@ -127,9 +136,9 @@ Die AWS-Payloads sind mit SDK-Testadaptern geprüft, nicht mit echten AWS-Dienst
 
 Der Browser-Test nutzt eine getrennte Headless-Chrome-Sitzung, drei temporäre Arenas und einen Web-Prozess auf zufälligen Ports. Standard ist ein lokal installiertes Google Chrome; alternativ PLAYWRIGHT_CHROMIUM auf eine passende Chromium-Binary setzen. Keine Nutzung des persönlichen Browserprofils.
 
-Geprüft werden zwei echte Browser-Spieler, Bewegung, Teilung, Bots, getrennte Arenas, Tod/Neustart, automatischer Wechsel, Dash mit Tastatur/Touch und Touch bei 390px Breite. Das zusätzliche Tutorial-Browserskript prüft alle sechs Aufgaben vollständig bei gesperrtem Netzwerk, ohne HTTP- oder WebSocket-Aufrufe während des Tutorials. Für den Tod setzt der Test eine ausdrücklich künstliche Kollisions-Fixture; die angezeigten Testpunkte sind keine regulär erspielten Rekorde. Screenshots liegen in test-results/.
+Geprüft werden zwei echte Browser-Spieler, Bewegung, Teilung, Bots, getrennte Arenas, Tod/Neustart, automatischer Wechsel, Dash mit Tastatur/Touch und Touch bei 390px Breite. Power-up-Fixtures prüfen den zackigen Magnet-Bot, serverseitiges Anziehen, Countdown und Ablauf auf Desktop und Handy; Screenshots heissen `magnet-*.png`. Das zusätzliche Tutorial-Browserskript prüft alle sechs Aufgaben vollständig bei gesperrtem Netzwerk, ohne HTTP- oder WebSocket-Aufrufe während des Tutorials. Für Tod und Power-up setzt der Test ausdrücklich künstliche Kollisions-Fixtures; die angezeigten Testpunkte sind keine regulär erspielten Rekorde. Screenshots liegen in test-results/.
 
-Weitere Tests: Spielregeln, Namensbereinigung, ungültige Eingaben, Spawn-Schutz, Zelllimit, Arena-Isolation, HTTP-Endpunkte, WebSocket-Origin-Prüfung, Metadaten-Fallback und optionale AWS-Payloads. Node-20-Kompatibilität ist separat ausgeführt worden.
+Weitere Tests: Spielregeln, Magnet-Reichweite und -Ablauf, Erneuern statt Stapeln, Wirkung auf Teilzellen, überlappende Magnetfelder, Spezial-Bot-Respawn, Zurücksetzen beim Tod, Gateway-Synchronisation, Namensbereinigung, ungültige Eingaben, Spawn-Schutz, Zelllimit, Arena-Isolation, HTTP-Endpunkte, WebSocket-Origin-Prüfung, Metadaten-Fallback und optionale AWS-Payloads. Node-20-Kompatibilität ist separat ausgeführt worden.
 
 ## Dateien
 

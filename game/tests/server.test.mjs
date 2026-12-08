@@ -5,7 +5,7 @@ import { io as connect } from 'socket.io-client';
 const serverModule = await import('../server/app.mjs').catch(() => ({}));
 const start = async (t, options = {}) => {
   assert.equal(typeof serverModule.createGameServer, 'function', 'Der HTTP-/Socket.IO-Spielserver fehlt noch');
-  const game = await serverModule.createGameServer({ metadata: { instanceId: 'local-test', availabilityZone: 'local' }, foodCount: 40, botCount: 0, demoControls: true, ...options });
+  const game = await serverModule.createGameServer({ metadata: { instanceId: 'local-test', availabilityZone: 'local' }, foodCount: 40, botCount: 0, magnetBotCount: 0, demoControls: true, ...options });
   await game.listen(0, '127.0.0.1');
   t.after(() => game.close());
   return { ...game, url: `http://127.0.0.1:${game.http.address().port}` };
@@ -72,6 +72,28 @@ test('Dash läuft über das Gateway serverseitig mit Massekosten und Cooldown', 
   client.emit('dash');
   await waitFor(client, 'state');
   assert.equal(arena.world.players.get(id).cells[0].mass, mass);
+});
+
+test('Magnet-Power-up wird serverseitig vergeben und über das Gateway synchronisiert', async t => {
+  const arena = await start(t, { mode: 'arena', foodCount: 0, magnetBotCount: 1 });
+  const web = await start(t, { mode: 'web', arenas: [{ id: 'magnet', name: 'Magnet', endpoint: arena.url }] });
+  const client = open(t, web.url, '/arena/magnet');
+  await waitFor(client, 'connect');
+  const welcomed = waitFor(client, 'welcome');
+  client.emit('join', { name: 'Magnet-Test', magnetUntil: 99999 });
+  const { id } = await welcomed;
+  const initial = await waitFor(client, 'state', s => s.players.some(p => p.id === id));
+  assert.equal(initial.players.find(p => p.id === id).magnetRemaining, 0, 'Client kann keinen Magnet setzen');
+  assert.equal(initial.players.filter(p => p.botKind === 'magnet').length, 1);
+  const player = arena.world.players.get(id), bot = [...arena.world.players.values()].find(p => p.botKind === 'magnet');
+  player.protectedUntil = bot.protectedUntil = 0;
+  bot.thinkAt = Infinity; bot.input = { x: 0, y: 0 };
+  Object.assign(bot.cells[0], { x: player.cells[0].x, y: player.cells[0].y });
+  const active = await waitFor(client, 'state', s => s.players.find(p => p.id === id)?.magnetRemaining > 29);
+  assert.ok(active.players.find(p => p.id === id).magnetRemaining <= 30);
+  assert.equal(bot.cells.length, 0);
+  arena.world.time = player.magnetUntil;
+  await waitFor(client, 'state', s => s.players.find(p => p.id === id)?.magnetRemaining === 0);
 });
 
 test('Bot-API validiert die Anzahl, erzeugt Bots und entfernt sie wieder', async t => {

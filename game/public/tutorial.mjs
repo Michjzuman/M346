@@ -15,7 +15,7 @@ const centerOf = player => {
 
 // Keine Sockets, Fetches, Timer oder Cloud-Dienste. Der Aufrufer steuert Zeit und Eingaben.
 export function createTutorial({ name = 'Du', color = 0 } = {}) {
-  const world = createWorld({ size: 1800, foodCount: 0, botCount: 0, seed: 42 });
+  const world = createWorld({ size: 1800, foodCount: 0, botCount: 0, magnetBotCount: 0, seed: 42 });
   const player = addPlayer(world, 'tutorial-player', name, color);
   Object.assign(player.cells[0], { x: 800, y: 900 });
   player.protectedUntil = 0;

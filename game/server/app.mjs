@@ -10,7 +10,7 @@ export async function createGameServer(options = {}) {
   const mode = options.mode || 'standalone';
   const arenaId = options.arenaId || 'local';
   const identity = arenaIdentity(options.metadata || await readMetadata(), arenaId);
-  const world = mode === 'web' ? null : createWorld({ size: 3000, foodCount: options.foodCount ?? 900, botCount: options.botCount ?? 6, maxPlayers: options.maxPlayers ?? 40 });
+  const world = mode === 'web' ? null : createWorld({ size: 3000, foodCount: options.foodCount ?? 900, botCount: options.botCount ?? 6, magnetBotCount: options.magnetBotCount ?? 1, maxPlayers: options.maxPlayers ?? 40 });
   const demoControls = options.demoControls ?? process.env.NODE_ENV !== 'production';
   const cloud = await createCloudServices({ instanceId: identity.instanceId, ...options.cloud });
   const app = express(), http = createServer(app);

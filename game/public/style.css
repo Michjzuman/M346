@@ -1014,6 +1014,39 @@ kbd {
   color: var(--accent);
   font-size: 9px;
 }
+.magnet-hint {
+  color: #77e8f2;
+}
+#magnet-status {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  margin-top: 12px;
+  color: #77e8f2;
+  font-size: 9px;
+}
+#magnet-time {
+  font-variant-numeric: tabular-nums;
+}
+#magnet-progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 5px;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  background: #77e8f222;
+  accent-color: #77e8f2;
+}
+#magnet-progress::-webkit-progress-bar {
+  background: #77e8f222;
+}
+#magnet-progress::-webkit-progress-value {
+  background: #77e8f2;
+}
+#magnet-progress::-moz-progress-bar {
+  background: #77e8f2;
+}
 #tutorial-panel {
   position: absolute;
   top: 90px;
