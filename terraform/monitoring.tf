@@ -50,6 +50,17 @@ resource "aws_cloudwatch_dashboard" "main" {
           ]
         }
       },
+      {
+        type = "alarm", x = 0, y = 12, width = 24, height = 3
+        properties = {
+          title = "Alarme"
+          alarms = [
+            aws_cloudwatch_metric_alarm.unhealthy_hosts.arn,
+            aws_cloudwatch_metric_alarm.cpu_high.arn,
+            aws_cloudwatch_metric_alarm.capacity_max.arn,
+          ]
+        }
+      },
     ]
   })
 }
@@ -65,6 +76,10 @@ resource "aws_cloudwatch_metric_alarm" "unhealthy_hosts" {
   threshold           = 0
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
+
+  # Mail über das SNS-Topic aus alerts.tf
+  alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
 
   dimensions = {
     TargetGroup  = aws_lb_target_group.arena.arn_suffix
