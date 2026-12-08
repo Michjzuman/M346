@@ -58,6 +58,30 @@ test('Zwei echte WebSocket-Clients sehen denselben autoritativen Spielzustand', 
   await waitFor(a, 'state', s => s.humans === 1);
 });
 
+test('Teilung über das Gateway erlaubt mehr als acht Zellen und erzwingt die Mindestmasse', async t => {
+  const arena = await start(t, { mode: 'arena', foodCount: 0 });
+  const web = await start(t, { mode: 'web', arenas: [{ id: 'split', name: 'Teilen', endpoint: arena.url }] });
+  const client = open(t, web.url, '/arena/split');
+  await waitFor(client, 'connect');
+  const welcomed = waitFor(client, 'welcome'); client.emit('join', { name: 'Split-Test' });
+  const { id } = await welcomed;
+  const player = arena.world.players.get(id);
+  player.cells[0].mass = 600; // Künstliche Masse-Fixture, nicht regulär erspielt.
+  for (const count of [2, 4, 8, 16, 32]) {
+    arena.world.time += 1; // Cooldown ohne echte Wartezeit verstreichen lassen.
+    client.emit('split');
+    const state = await waitFor(client, 'state', s => s.players.find(p => p.id === id)?.cells.length === count);
+    assert.ok(state.players.find(p => p.id === id).cells.every(cell => cell.mass >= 16));
+  }
+  arena.world.time += 1;
+  client.emit('split', { minMass: 0, mass: 999999 });
+  const stopped = await waitFor(client, 'state');
+  const me = stopped.players.find(p => p.id === id);
+  assert.equal(me.cells.length, 32);
+  assert.equal(me.canSplit, false);
+  assert.ok(player.cells.every(cell => cell.mass >= 16 && cell.mass < 32));
+});
+
 test('Gemeinsames Mausziel läuft über das Gateway; Teilzellen bewegen sich individuell', async t => {
   const arena = await start(t, { mode: 'arena', foodCount: 0 });
   const web = await start(t, { mode: 'web', arenas: [{ id: 'target', name: 'Ziel', endpoint: arena.url }] });

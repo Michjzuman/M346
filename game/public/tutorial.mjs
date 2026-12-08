@@ -1,9 +1,9 @@
-import { createWorld, addPlayer, setInput, step, snapshot, splitPlayer, ejectMass, dashPlayer } from './simulation.mjs';
+import { createWorld, addPlayer, setInput, step, snapshot, splitPlayer, ejectMass, dashPlayer, MIN_CELL_MASS } from './simulation.mjs';
 
 const STEPS = [
   { id: 'movement', title: 'Bewegen', text: 'Bewege die Zelle zum markierten Kreis. Maus oder Touch geben die Richtung vor; alternativ funktionieren die Pfeiltasten.' },
   { id: 'food', title: 'Nahrung sammeln', text: 'Sammle alle 12 Nahrungspunkte. Jeder Punkt erhöht deine Masse.' },
-  { id: 'split', title: 'Zelle teilen', text: 'Drücke die Leertaste oder den Teilen-Button. Die Masse wird auf zwei Zellen verteilt. Nach 12 Sekunden können sie wieder verschmelzen.' },
+  { id: 'split', title: 'Zelle teilen', text: `Drücke die Leertaste oder den Teilen-Button. Ab ${MIN_CELL_MASS * 2} Masse wird eine Zelle halbiert; jede Teilzelle behält mindestens ${MIN_CELL_MASS} Masse. Es gibt kein festes Zellenlimit. Nach 12 Sekunden können sie wieder verschmelzen.` },
   { id: 'eject', title: 'Masse abgeben', text: 'Drücke W oder den Abgeben-Button. Jede ausreichend grosse Zelle gibt Masse als Nahrung ab.' },
   { id: 'dash', title: 'Dash verwenden', text: 'Richte die Bewegung aus und drücke Shift oder den Dash-Button. Der Dash kostet 5 % deiner aktuellen Masse und hat 3 Sekunden Abklingzeit.' },
   { id: 'eat', title: 'Kleinere Gegner fressen', text: 'In dieser Übung steuerst du wieder eine Zelle. Bewege dich über den markierten Übungsgegner. Eine Zelle braucht mindestens 20 % mehr Masse als ihr Gegner. Grössere Gegner solltest du meiden.' },

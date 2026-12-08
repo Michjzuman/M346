@@ -54,7 +54,7 @@ test('Bewegung wird begrenzt und ungültige Eingaben werden ignoriert', () => {
   assert.ok(player.cells[0].x + engine.radius(player.cells[0].mass) <= world.size + 0.01);
 });
 
-test('Teilung erhält Masse, besitzt Cooldown und hat ein Zellenlimit', () => {
+test('Teilung erhält Masse und Cooldown; Mindestmasse statt fester Grenze erlaubt mehr als 8 Zellen', () => {
   const world = makeWorld();
   const player = engine.addPlayer(world, 'a', 'A');
   engine.setInput(world, 'a', { x: 1, y: 0 });
@@ -67,8 +67,67 @@ test('Teilung erhält Masse, besitzt Cooldown und hat ein Zellenlimit', () => {
     world.time += 1;
     engine.splitPlayer(world, 'a');
   }
-  assert.ok(player.cells.length <= 8);
+  assert.equal(player.cells.length, 32);
+  assert.ok(player.cells.every(cell => cell.mass === engine.MIN_CELL_MASS));
   assert.equal(totalMass(player), 512);
+  assert.equal(engine.splitPlayer(world, 'a'), false);
+  assert.equal(engine.snapshot(world).players[0].canSplit, false);
+});
+
+test('Ab exakt 32 Masse entstehen zwei Mindestzellen; kleinere Zellen können nicht geteilt werden', () => {
+  const world = makeWorld();
+  const player = engine.addPlayer(world, 'a', 'A');
+  player.cells[0].mass = 31.999;
+  assert.equal(engine.splitPlayer(world, 'a'), false);
+  assert.equal(player.cells.length, 1);
+  assert.equal(engine.snapshot(world).players[0].canSplit, false);
+  player.cells[0].mass = 32;
+  assert.equal(engine.snapshot(world).players[0].canSplit, true);
+  assert.equal(engine.splitPlayer(world, 'a'), true);
+  assert.deepEqual(player.cells.map(cell => cell.mass), [16, 16]);
+  world.time += 1;
+  assert.equal(engine.splitPlayer(world, 'a'), false);
+  assert.equal(totalMass(player), 32);
+});
+
+test('Startmasse lässt sich zweimal bis auf vier Mindestzellen teilen, aber nicht unbegrenzt', () => {
+  const world = makeWorld();
+  const player = engine.addPlayer(world, 'a', 'A');
+  assert.equal(engine.splitPlayer(world, 'a'), true);
+  assert.equal(engine.snapshot(world).players[0].canSplit, false, 'Cooldown wird auch im Client-Zustand beachtet');
+  world.time += 1;
+  assert.equal(engine.snapshot(world).players[0].canSplit, true);
+  assert.equal(engine.splitPlayer(world, 'a'), true);
+  assert.deepEqual(player.cells.map(cell => cell.mass), [16, 16, 16, 16]);
+  world.time += 1;
+  assert.equal(engine.splitPlayer(world, 'a'), false);
+  assert.equal(engine.snapshot(world).players[0].canDash, false, 'Dash darf Mindestmasse nicht unterschreiten');
+});
+
+test('Gemischte Zellgrössen werden einzeln geprüft und pro Aktion nur einmal halbiert', () => {
+  const world = makeWorld();
+  const player = engine.addPlayer(world, 'a', 'A');
+  const first = player.cells[0];
+  player.cells = [16, 31, 32, 96].map(mass => ({ ...first, id: ++world.serial, mass }));
+  const before = totalMass(player);
+  assert.equal(engine.splitPlayer(world, 'a'), true);
+  assert.deepEqual(player.cells.map(cell => cell.mass), [16, 31, 16, 48, 16, 48]);
+  assert.equal(totalMass(player), before);
+  assert.equal(new Set(player.cells.map(cell => cell.id)).size, player.cells.length);
+  assert.equal(engine.splitPlayer(world, 'a'), false);
+});
+
+test('Auch ungerade und gebrochene Masse bleibt erhalten, ohne Zellen unter Mindestgrösse', () => {
+  for (const mass of [32, 33, 63.5, 100, 128, 512, 1000]) {
+    const world = makeWorld();
+    const player = engine.addPlayer(world, 'a', 'A');
+    player.cells[0].mass = mass;
+    for (let i = 0; i < 12; i++) { world.time += 1; engine.splitPlayer(world, 'a'); }
+    assert.equal(totalMass(player), mass);
+    assert.ok(player.cells.every(cell => cell.mass >= engine.MIN_CELL_MASS && cell.mass < engine.MIN_CELL_MASS * 2));
+    assert.ok(player.cells.length <= Math.floor(mass / engine.MIN_CELL_MASS));
+    assert.equal(engine.splitPlayer(world, 'a'), false);
+  }
 });
 
 test('Geteilte Zellen verschmelzen erst nach der Wartezeit', () => {

@@ -78,6 +78,26 @@ try {
   await a.locator('#remove-bots').click();
   await a.waitForFunction(() => document.querySelector('#player-count').textContent.includes('0 Bots'));
   console.log('PASS: Bot-Buttons erzeugen 50 zusätzliche Bots und entfernen sie');
+  // Reproduzierbare Mindestmassen-Fixture ohne nachwachsende Nahrung.
+  await a.keyboard.press('Escape');
+  const savedFoodCount = servers[0].world.foodCount;
+  servers[0].world.foodCount = 0; servers[0].world.food.clear();
+  player().cells = [player().cells[0]];
+  Object.assign(player().cells[0], { mass: 64, vx: 0, vy: 0 });
+  player().splitAt = -Infinity;
+  await a.locator('#respawn').click();
+  await a.keyboard.press('Space');
+  await a.waitForFunction(() => document.querySelector('#cell-count').textContent === '2 Zellen');
+  await a.waitForFunction(() => !document.querySelector('#touch-split').disabled);
+  await a.keyboard.press('Space');
+  await a.waitForFunction(() => document.querySelector('#cell-count').textContent === '4 Zellen');
+  await a.waitForTimeout(750);
+  assert.ok(player().cells.every(cell => cell.mass === 16));
+  assert.equal(await a.locator('#touch-split').isDisabled(), true);
+  await a.keyboard.press('Space'); await a.waitForTimeout(100);
+  assert.equal(player().cells.length, 4, 'Server muss weiteres Teilen unter Mindestmasse verhindern');
+  servers[0].world.foodCount = savedFoodCount;
+  console.log('PASS: Teilen ab 32 bis auf Mindestmasse 16; Button und Server blockieren weiteres Teilen');
   // Ungleich grosse Teilzellen als reproduzierbare Steuerungs-Fixture, keine erspielten Punkte.
   await a.keyboard.press('Escape');
   player().cells = [36, 144].map((mass, i) => ({ id: ++servers[0].world.serial, x: 800 + i * 600, y: 900, mass, vx: 0, vy: 0, mergeAt: Infinity }));

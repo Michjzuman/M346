@@ -237,11 +237,11 @@ function updateHud(me) {
   $('dash-status').textContent = !me.canDash ? 'Zu wenig Masse für Dash' : me.dashReadyIn > 0 ? `Dash in ${me.dashReadyIn.toFixed(1)} s` : 'Dash bereit · 5 % Masse';
   if (localInfo) {
     $('player-count').textContent = 'Nur lokal'; $('protection').hidden = true;
-    $('touch-split').disabled = localInfo.id !== 'split' || localInfo.complete;
+    $('touch-split').disabled = !me.canSplit || localInfo.id !== 'split' || localInfo.complete;
     $('touch-eject').disabled = localInfo.id !== 'eject' || localInfo.complete;
     return;
   }
-  $('touch-split').disabled = false; $('touch-eject').disabled = false;
+  $('touch-split').disabled = !me.canSplit; $('touch-eject').disabled = false;
   $('ranking').replaceChildren();
   for (const [index, player] of state.leaderboard.slice(0, 5).entries()) {
     const row = document.createElement('li'); if (player.id === playerId) row.className = 'own';

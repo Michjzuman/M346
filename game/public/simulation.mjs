@@ -1,5 +1,6 @@
 // Gemeinsame Spielregeln: im Multiplayer entscheidet der Server, im Tutorial der lokale Browser.
 export const COLORS = ['#b5ed72', '#77d8e8', '#b3a0ff', '#ffb27d', '#fa91af', '#f0d96f'];
+export const MIN_CELL_MASS = 16;
 export const DASH_COST = 0.05;
 export const DASH_COOLDOWN = 3;
 export const MAGNET_DURATION = 30;
@@ -125,7 +126,8 @@ export function splitPlayer(world, id) {
   if (!player || player.botKind === 'magnet' || world.time - player.splitAt < 0.65) return false;
   let changed = false;
   for (const cell of [...player.cells]) {
-    if (cell.mass < 60 || player.cells.length >= 8) continue;
+    // Nur die Mindestmasse begrenzt das Teilen, nicht eine feste Anzahl Zellen.
+    if (cell.mass < MIN_CELL_MASS * 2) continue;
     const direction = cellDirection(player, cell);
     cell.mass /= 2;
     cell.mergeAt = world.time + 12;
@@ -145,7 +147,7 @@ export function splitPlayer(world, id) {
 export function dashPlayer(world, id) {
   const player = world.players.get(id);
   if (!player?.cells.length || player.botKind === 'magnet' || world.time - player.dashAt < DASH_COOLDOWN) return false;
-  if (player.cells.some(cell => cell.mass * (1 - DASH_COST) < 16)) return false;
+  if (player.cells.some(cell => cell.mass * (1 - DASH_COST) < MIN_CELL_MASS)) return false;
   for (const cell of player.cells) {
     const direction = cellDirection(player, cell);
     cell.mass *= 1 - DASH_COST;
@@ -214,7 +216,7 @@ function think(world, player) {
 function moveAndMerge(world, player, dt) {
   const center = player.cells.reduce((point, c) => ({ x: point.x + c.x / player.cells.length, y: point.y + c.y / player.cells.length }), { x: 0, y: 0 });
   for (const cell of player.cells) {
-    const speed = 215 / Math.pow(Math.max(16, cell.mass) / 36, 0.16);
+    const speed = 215 / Math.pow(Math.max(MIN_CELL_MASS, cell.mass) / 36, 0.16);
     const input = cellInput(player, cell);
     const canMerge = world.time >= cell.mergeAt;
     // Bei Maussteuerung treffen sich die Zellen am Ziel statt zum Gruppenmittelpunkt gezogen zu werden.
@@ -338,7 +340,8 @@ export function snapshot(world) {
     aliveFor: Math.floor(world.time - player.bornAt), protected: player.protectedUntil > world.time,
     killedBy: player.killedBy, dashing: world.time < player.dashUntil,
     dashReadyIn: Math.max(0, +(player.dashAt + DASH_COOLDOWN - world.time).toFixed(1)),
-    canDash: player.botKind !== 'magnet' && player.cells.length > 0 && player.cells.every(cell => cell.mass * (1 - DASH_COST) >= 16),
+    canSplit: player.botKind !== 'magnet' && world.time - player.splitAt >= 0.65 && player.cells.some(cell => cell.mass >= MIN_CELL_MASS * 2),
+    canDash: player.botKind !== 'magnet' && player.cells.length > 0 && player.cells.every(cell => cell.mass * (1 - DASH_COST) >= MIN_CELL_MASS),
   }));
   return {
     type: 'state', time: +world.time.toFixed(2), size: world.size,

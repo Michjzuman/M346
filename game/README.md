@@ -25,7 +25,7 @@ Für einen Handy-Test im gleichen WLAN die lokale IP des Rechners mit Port 3000 
 
 - Namen und Farbe angeben, Arena auswählen, beitreten.
 - Maus oder Touch: Jede eigene Teilzelle steuert von ihrem Standort auf denselben Zeigerpunkt zu. Je kleiner die Zelle, desto schneller bewegt sie sich; nahe am Ziel bremst sie individuell ab. Auf Touch endet die Bewegung beim Loslassen. Alternativ Pfeiltasten; W bleibt die Aktion für Masse abgeben.
-- Leertaste bzw. Touch-Button: Zelle teilen. Ab 60 Masse; höchstens 8 Zellen. Nach 12 Sekunden können eigene Zellen wieder verschmelzen.
+- Leertaste bzw. Touch-Button: Jede eigene Zelle ab **32 Masse** wird halbiert. Jede Teilzelle behält mindestens **16 Masse**; es gibt keine feste Grenze von 8 Zellen mehr. Pro Tastendruck wird jede geeignete Zelle einmal geteilt, mit 0,65 Sekunden Abklingzeit. Beispiel: 64 Masse lassen sich ohne zusätzliche Nahrung bis auf 4 Zellen à 16 teilen, 512 Masse bis auf 32 Zellen à 16. Nach 12 Sekunden können eigene Zellen wieder verschmelzen. Die Mindestmasse ist als `MIN_CELL_MASS` in `public/simulation.mjs` definiert.
 - W bzw. Touch-Button: Masse abgeben. Teilen, Dash und Abgeben richten sich bei Maus/Touch ebenfalls pro Zelle zum gemeinsamen Ziel aus.
 - Shift bzw. Dash-Button: kurzer Geschwindigkeitsschub in die aktuelle Steuerrichtung. Kostet 5 % der aktuellen Gesamtmasse, proportional pro eigener Zelle. 3 Sekunden Abklingzeit. Der Server prüft Kosten und Cooldown. Bei zu kleinen Zellen ist der Dash gesperrt.
 - Nahrung macht grösser. Gegner können ab 20 % Massenvorsprung und ausreichender Überdeckung gefressen werden.
@@ -138,7 +138,7 @@ Der Browser-Test nutzt eine getrennte Headless-Chrome-Sitzung, drei temporäre A
 
 Geprüft werden zwei echte Browser-Spieler, Bewegung, Teilung, Bots, getrennte Arenas, Tod/Neustart, automatischer Wechsel, Dash mit Tastatur/Touch und Touch bei 390px Breite. Power-up-Fixtures prüfen den zackigen Magnet-Bot, serverseitiges Anziehen, Countdown und Ablauf auf Desktop und Handy; Screenshots heissen `magnet-*.png`. Das zusätzliche Tutorial-Browserskript prüft alle sechs Aufgaben vollständig bei gesperrtem Netzwerk, ohne HTTP- oder WebSocket-Aufrufe während des Tutorials. Für Tod und Power-up setzt der Test ausdrücklich künstliche Kollisions-Fixtures; die angezeigten Testpunkte sind keine regulär erspielten Rekorde. Screenshots liegen in test-results/.
 
-Weitere Tests: Spielregeln, Magnet-Reichweite und -Ablauf, Erneuern statt Stapeln, Wirkung auf Teilzellen, überlappende Magnetfelder, Spezial-Bot-Respawn, Zurücksetzen beim Tod, Gateway-Synchronisation, Namensbereinigung, ungültige Eingaben, Spawn-Schutz, Zelllimit, Arena-Isolation, HTTP-Endpunkte, WebSocket-Origin-Prüfung, Metadaten-Fallback und optionale AWS-Payloads. Node-20-Kompatibilität ist separat ausgeführt worden.
+Weitere Tests: Spielregeln, Magnet-Reichweite und -Ablauf, Erneuern statt Stapeln, Wirkung auf Teilzellen, überlappende Magnetfelder, Spezial-Bot-Respawn, Zurücksetzen beim Tod, Gateway-Synchronisation, Namensbereinigung, ungültige Eingaben, Spawn-Schutz, massenabhängige Teilung ohne feste Zellenobergrenze, Mindestmasse und Split-Cooldown, Arena-Isolation, HTTP-Endpunkte, WebSocket-Origin-Prüfung, Metadaten-Fallback und optionale AWS-Payloads. Node-20-Kompatibilität ist separat ausgeführt worden.
 
 ## Dateien
 
