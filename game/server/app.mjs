@@ -142,7 +142,7 @@ export async function createGameServer(options = {}) {
   const loop = world ? setInterval(() => {
     if (draining) return;
     stepAndScores();
-    if (++tick % 2 === 0) io.of('/').volatile.emit('state', snapshot(world));
+    if (++tick % 2 === 0 && io.of('/').sockets.size > 0) io.of('/').volatile.emit('state', snapshot(world));
   }, 1000 / 30) : null;
   function stepAndScores() {
     // Feste Simulationsschritte: Ein langsamer Server beschleunigt keine Spieler.

@@ -14,7 +14,9 @@
     "start:arena": "node server.js --arena",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs && node tests/tutorial-browser.mjs",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "benchmark": "node scripts/benchmark.mjs",
+    "benchmark:browser": "node scripts/benchmark-browser.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-cloudwatch": "3.1182.0",

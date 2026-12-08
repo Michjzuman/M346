@@ -1,4 +1,5 @@
 // Gemeinsame Spielregeln: im Multiplayer entscheidet der Server, im Tutorial der lokale Browser.
+import { SpatialGrid } from './spatial-grid.mjs';
 export const COLORS = ['#b5ed72', '#77d8e8', '#b3a0ff', '#ffb27d', '#fa91af', '#f0d96f'];
 export const MIN_CELL_MASS = 16;
 export const DASH_COST = 0.05;
@@ -214,7 +215,8 @@ function think(world, player) {
 }
 
 function moveAndMerge(world, player, dt) {
-  const center = player.cells.reduce((point, c) => ({ x: point.x + c.x / player.cells.length, y: point.y + c.y / player.cells.length }), { x: 0, y: 0 });
+  const center = { x: 0, y: 0 }, damping = Math.exp(-6 * dt);
+  for (const cell of player.cells) { center.x += cell.x / player.cells.length; center.y += cell.y / player.cells.length; }
   for (const cell of player.cells) {
     const speed = 215 / Math.pow(Math.max(MIN_CELL_MASS, cell.mass) / 36, 0.16);
     const input = cellInput(player, cell);
@@ -223,21 +225,24 @@ function moveAndMerge(world, player, dt) {
     const attraction = !player.input.target && canMerge && player.cells.length > 1 ? 1.6 : 0;
     cell.x += (input.x * speed + cell.vx + (center.x - cell.x) * attraction) * dt;
     cell.y += (input.y * speed + cell.vy + (center.y - cell.y) * attraction) * dt;
-    cell.vx *= Math.exp(-6 * dt); cell.vy *= Math.exp(-6 * dt);
+    cell.vx *= damping; cell.vy *= damping;
     if (cell.mass > 160) cell.mass -= (cell.mass - 160) * 0.008 * dt;
   }
+  const radii = player.cells.map(cell => radius(cell.mass));
   for (let i = 0; i < player.cells.length; i++) {
     const a = player.cells[i];
     for (let j = i + 1; j < player.cells.length; j++) {
-      const b = player.cells[j];
-      const d = distance(a, b);
-      const combinedRadius = radius(a.mass) + radius(b.mass);
+      const b = player.cells[j], combinedRadius = radii[i] + radii[j];
+      const dx = a.x - b.x, dy = a.y - b.y;
+      if (Math.abs(dx) >= combinedRadius || Math.abs(dy) >= combinedRadius) continue;
+      const d = Math.hypot(dx, dy);
       if (d >= combinedRadius) continue;
       if (world.time >= a.mergeAt && world.time >= b.mergeAt && d < combinedRadius * 0.65) {
         const sum = a.mass + b.mass;
         a.x = (a.x * a.mass + b.x * b.mass) / sum;
         a.y = (a.y * a.mass + b.y * b.mass) / sum;
         a.mass = sum;
+        radii[i] = radius(sum); radii.splice(j, 1);
         player.cells.splice(j--, 1);
       } else if (world.time < a.mergeAt || world.time < b.mergeAt) {
         const dx = d > 0.001 ? (a.x - b.x) / d : 1;
@@ -266,69 +271,96 @@ export function step(world, dt) {
     if (player.bot) think(world, player);
     moveAndMerge(world, player, dt);
   }
-  const magnets = [...world.players.values()].filter(player => player.cells.length && world.time < player.magnetUntil);
+  resolveInteractions(world, dt);
+  while (world.food.size < world.foodCount) spawnFood(world);
+  for (const player of world.players.values()) player.best = Math.max(player.best, massOf(player));
+}
+
+// Räumliche Vorauswahl, danach dieselben exakten Fressregeln und dieselbe Spieler-/Zellreihenfolge.
+export function resolveInteractions(world, dt) {
+  const grid = new SpatialGrid(), entries = new Map(), groups = [];
+  let maxRadius = 0, order = 0, hasMagnet = false;
+  for (const player of world.players.values()) {
+    const group = { player, minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+    groups.push(group);
+    for (const cell of player.cells) {
+      const entry = { x: cell.x, y: cell.y, cell, group, order: order++, r: radius(cell.mass), alive: true };
+      entries.set(cell, entry); grid.insert(entry); maxRadius = Math.max(maxRadius, entry.r);
+      group.minX = Math.min(group.minX, cell.x); group.maxX = Math.max(group.maxX, cell.x);
+      group.minY = Math.min(group.minY, cell.y); group.maxY = Math.max(group.maxY, cell.y);
+      if (world.time < player.magnetUntil) hasMagnet = true;
+    }
+  }
+  const nearby = [], damping = Math.exp(-5 * dt);
   for (const [id, item] of world.food) {
     if (item.expiresAt && world.time > item.expiresAt) { world.food.delete(id); continue; }
     item.x = clamp(item.x + item.vx * dt, 10, world.size - 10);
     item.y = clamp(item.y + item.vy * dt, 10, world.size - 10);
-    item.vx *= Math.exp(-5 * dt); item.vy *= Math.exp(-5 * dt);
+    item.vx *= damping; item.vy *= damping;
     let target = null, nearestGap = MAGNET_RANGE, targetDistance = 0;
-    for (const player of magnets) {
-      if (item.owner === player.id && world.time < item.unlockAt) continue;
-      for (const cell of player.cells) {
-        const d = distance(cell, item), gap = d - radius(cell.mass);
-        if (gap <= nearestGap) { target = cell; nearestGap = gap; targetDistance = d; }
+    if (hasMagnet) for (const entry of grid.query(item.x, item.y, maxRadius + MAGNET_RANGE, nearby)) {
+      const player = entry.group.player;
+      if (world.time >= player.magnetUntil || (item.owner === player.id && world.time < item.unlockAt)) continue;
+      const dx = entry.x - item.x, dy = entry.y - item.y, reach = entry.r + MAGNET_RANGE;
+      if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
+      const d = Math.hypot(dx, dy), gap = d - entry.r;
+      if (gap < nearestGap || (gap === nearestGap && (!target || entry.order > target.order))) {
+        target = entry; nearestGap = gap; targetDistance = d;
       }
     }
     if (target && targetDistance > 0) {
       const pull = Math.min(1, MAGNET_PULL_SPEED * dt / targetDistance);
-      item.x += (target.x - item.x) * pull;
-      item.y += (target.y - item.y) * pull;
+      item.x += (target.x - item.x) * pull; item.y += (target.y - item.y) * pull;
     }
-    let eaten = false;
-    for (const player of world.players.values()) {
-      if (player.botKind === 'magnet' || (item.owner === player.id && world.time < item.unlockAt)) continue;
-      for (const cell of player.cells) {
-        if (Math.abs(cell.x - item.x) > radius(cell.mass)) continue;
-        if (distance(cell, item) < radius(cell.mass)) {
-          cell.mass += item.mass; world.food.delete(id); eaten = true; break;
-        }
-      }
-      if (eaten) break;
+    let eater = null;
+    for (const entry of grid.query(item.x, item.y, maxRadius, nearby)) {
+      const player = entry.group.player;
+      if (player.botKind === 'magnet' || (item.owner === player.id && world.time < item.unlockAt) || (eater && entry.order > eater.order)) continue;
+      const dx = entry.x - item.x, dy = entry.y - item.y;
+      if (Math.abs(dx) <= entry.r && Math.abs(dy) <= entry.r && Math.hypot(dx, dy) < entry.r) eater = entry;
+    }
+    if (eater) {
+      eater.cell.mass += item.mass; eater.r = radius(eater.cell.mass);
+      maxRadius = Math.max(maxRadius, eater.r); world.food.delete(id);
     }
   }
-  const players = [...world.players.values()];
-  for (let i = 0; i < players.length; i++) {
-    const a = players[i];
-    if (a.protectedUntil > world.time) continue;
-    for (let j = i + 1; j < players.length; j++) {
-      const b = players[j];
-      if (b.protectedUntil > world.time) continue;
-      for (const ac of [...a.cells]) {
-        if (!a.cells.includes(ac)) continue;
-        for (const bc of [...b.cells]) {
-          if (!a.cells.includes(ac)) break;
-          const eater = ac.mass > bc.mass ? ac : bc;
-          const prey = eater === ac ? bc : ac;
-          if (eater.mass < prey.mass * 1.2 || distance(eater, prey) > radius(eater.mass) - radius(prey.mass) * 0.4) continue;
-          const winner = eater === ac ? a : b;
-          const loser = winner === a ? b : a;
-          if (winner.botKind === 'magnet') continue;
-          eater.mass += prey.mass;
-          loser.cells.splice(loser.cells.indexOf(prey), 1);
-          if (!loser.cells.length) {
-            loser.killedBy = winner.name;
-            loser.respawnAt = world.time + (loser.botKind === 'magnet' ? 8 : 3);
-            loser.magnetUntil = 0;
-            if (loser.botKind === 'magnet') winner.magnetUntil = world.time + MAGNET_DURATION;
-            winner.kills++;
+  for (let i = 0; i < groups.length; i++) {
+    const a = groups[i];
+    if (a.player.protectedUntil > world.time) continue;
+    for (let j = i + 1; j < groups.length; j++) {
+      const b = groups[j];
+      if (b.player.protectedUntil > world.time || a.minX - b.maxX > maxRadius || b.minX - a.maxX > maxRadius || a.minY - b.maxY > maxRadius || b.minY - a.maxY > maxRadius) continue;
+      for (const ac of [...a.player.cells]) {
+        const ae = entries.get(ac);
+        if (!ae.alive) continue;
+        let lastOrder = -1;
+        while (ae.alive) {
+          const candidates = grid.query(ac.x, ac.y, maxRadius, nearby)
+            .filter(entry => entry.alive && entry.group === b && entry.order > lastOrder).sort((x, y) => x.order - y.order);
+          let consumed = false;
+          for (const be of candidates) {
+            lastOrder = be.order;
+            const winner = ac.mass > be.cell.mass ? ae : be, loser = winner === ae ? be : ae;
+            if (winner.group.player.botKind === 'magnet' || winner.cell.mass < loser.cell.mass * 1.2) continue;
+            const reach = winner.r - loser.r * 0.4, dx = ae.x - be.x, dy = ae.y - be.y;
+            if (Math.abs(dx) > reach || Math.abs(dy) > reach || Math.hypot(dx, dy) > reach) continue;
+            winner.cell.mass += loser.cell.mass; winner.r = radius(winner.cell.mass);
+            maxRadius = Math.max(maxRadius, winner.r); loser.alive = false;
+            const wp = winner.group.player, lp = loser.group.player;
+            lp.cells.splice(lp.cells.indexOf(loser.cell), 1);
+            if (!lp.cells.length) {
+              lp.killedBy = wp.name; lp.respawnAt = world.time + (lp.botKind === 'magnet' ? 8 : 3); lp.magnetUntil = 0;
+              if (lp.botKind === 'magnet') wp.magnetUntil = world.time + MAGNET_DURATION;
+              wp.kills++;
+            }
+            consumed = true;
+            break; // Nach Wachstum erneut suchen: auch bisher ausserhalb liegende spätere Zellen können erreichbar sein.
           }
+          if (!consumed) break;
         }
       }
     }
   }
-  while (world.food.size < world.foodCount) spawnFood(world);
-  for (const player of world.players.values()) player.best = Math.max(player.best, massOf(player));
 }
 
 export function snapshot(world) {

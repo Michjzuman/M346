@@ -9,6 +9,8 @@ let arenas = [], selected = '', color = 0, socket = null, playerId = '', state =
 let width = innerWidth, height = innerHeight, camera = { x: 1500, y: 1500, zoom: 1 }, firstFrame = true;
 let pointer = { x: width / 2, y: height / 2, active: false }, lastStateAt = 0, migrationTimer, toastTimer, menuOpen = false;
 let tutorial = null, tutorialAccumulator = 0, localHudAt = 0, demoEnabled = false;
+let renderState = null, renderCells = [], foodGroups = [], lastMiniAt = 0, rankingKey = '', arenaColor = colors[0];
+function setArenaColor(value) { arenaColor = value; document.documentElement.style.setProperty('--arena', value); }
 const positions = new Map(), keys = new Set();
 function setPhase(value) { phase = value; document.body.dataset.phase = value; }
 function storage(key, value) { try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch {} }
@@ -62,13 +64,13 @@ function connectArena(arena) {
   pointer = { x: width / 2, y: height / 2, active: false }; setPhase('connecting');
   $('lobby').hidden = true; $('hud').hidden = false; $('overlay').hidden = true; document.body.classList.add('playing');
   $('arena-label').textContent = 'Verbinde mit ' + arena.name; $('mass').textContent = '—'; $('instance-label').textContent = ''; $('magnet-status').hidden = true;
-  document.documentElement.style.setProperty('--arena', arena.color || colors[0]);
+  setArenaColor(arena.color || colors[0]);
   const connection = io(arena.namespace || '/', { transports: ['websocket'], reconnection: false, forceNew: true, timeout: 5000 }); socket = connection;
   connection.on('connect', () => connection.emit('join', { name: $('nickname').value.trim() || 'Gast', color }));
   connection.on('welcome', data => {
     if (socket !== connection) return;
     playerId = data.id; firstFrame = true; setPhase('playing'); $('overlay').hidden = true;
-    const info = data.arena; document.documentElement.style.setProperty('--arena', info.color);
+    const info = data.arena; setArenaColor(info.color);
     $('arena-label').textContent = `Arena ${info.colorName}`; $('instance-label').textContent = `Server ${info.instanceId} · ${info.availabilityZone}`;
   });
   connection.on('state', data => {
@@ -143,7 +145,7 @@ function startTutorial() {
   $('lobby').hidden = true; $('hud').hidden = false; $('overlay').hidden = true; $('tutorial-panel').hidden = false;
   $('demo-controls').hidden = true;
   $('arena-label').textContent = 'Tutorial'; $('instance-label').textContent = 'Simulation im Browser · Keine Arena-Verbindung';
-  $('ping').textContent = 'lokal'; document.documentElement.style.setProperty('--arena', colors[0]);
+  $('ping').textContent = 'lokal'; setArenaColor(colors[0]);
   updateHud(state.players.find(p => p.id === playerId)); updateTutorialPanel();
 }
 function updateTutorialPanel() {
@@ -169,8 +171,9 @@ $('tutorial-next').onclick = () => {
 function advanceTutorial(dt) {
   if (!tutorial || phase !== 'playing') return;
   tutorialAccumulator += dt;
-  while (tutorialAccumulator >= 1 / 30) { tutorial.tick(1 / 30); tutorialAccumulator -= 1 / 30; }
-  state = tutorial.state();
+  let updated = false;
+  while (tutorialAccumulator >= 1 / 30) { tutorial.tick(1 / 30); tutorialAccumulator -= 1 / 30; updated = true; }
+  if (updated) state = tutorial.state();
   if (performance.now() >= localHudAt) {
     localHudAt = performance.now() + 60;
     updateHud(state.players.find(p => p.id === playerId)); updateTutorialPanel();
@@ -242,19 +245,27 @@ function updateHud(me) {
     return;
   }
   $('touch-split').disabled = !me.canSplit; $('touch-eject').disabled = false;
-  $('ranking').replaceChildren();
-  for (const [index, player] of state.leaderboard.slice(0, 5).entries()) {
-    const row = document.createElement('li'); if (player.id === playerId) row.className = 'own';
-    const number = document.createElement('span'); number.className = 'rank-number'; number.textContent = String(index + 1).padStart(2, '0');
-    const dot = document.createElement('span'); dot.className = 'rank-dot'; dot.style.background = colors[player.color];
-    const name = document.createElement('span'); name.className = 'rank-name'; name.textContent = player.name;
-    if (player.bot) { const label = document.createElement('span'); label.className = 'bot-label'; label.textContent = 'BOT'; name.append(label); }
-    const score = document.createElement('span'); score.className = 'rank-score'; score.textContent = player.mass;
-    row.append(number, dot, name, score); $('ranking').append(row);
+  const ranking = state.leaderboard.slice(0, 5), key = playerId + JSON.stringify(ranking);
+  if (key !== rankingKey) {
+    rankingKey = key; $('ranking').replaceChildren();
+    for (const [index, player] of ranking.entries()) {
+      const row = document.createElement('li'); if (player.id === playerId) row.className = 'own';
+      const number = document.createElement('span'); number.className = 'rank-number'; number.textContent = String(index + 1).padStart(2, '0');
+      const dot = document.createElement('span'); dot.className = 'rank-dot'; dot.style.background = colors[player.color];
+      const name = document.createElement('span'); name.className = 'rank-name'; name.textContent = player.name;
+      if (player.bot) { const label = document.createElement('span'); label.className = 'bot-label'; label.textContent = 'BOT'; name.append(label); }
+      const score = document.createElement('span'); score.className = 'rank-score'; score.textContent = player.mass;
+      row.append(number, dot, name, score); $('ranking').append(row);
+    }
   }
-  const all = state.players.filter(p => p.cells.length).sort((a, b) => b.mass - a.mass);
-  const rank = all.findIndex(p => p.id === playerId) + 1;
-  $('own-rank').textContent = rank ? `Du · Platz ${rank} von ${all.length}` : 'Nicht in der Rangliste';
+  let ahead = 0, count = 0, beforeMe = true;
+  for (const player of state.players) {
+    if (!player.cells.length) continue;
+    count++;
+    if (player.id === playerId) beforeMe = false;
+    if (player.mass > me.mass || (beforeMe && player.mass === me.mass)) ahead++;
+  }
+  $('own-rank').textContent = me.cells.length ? `Du · Platz ${ahead + 1} von ${count}` : 'Nicht in der Rangliste';
 }
 function resize() { width = innerWidth; height = innerHeight; const dpr = Math.min(devicePixelRatio || 1, 2); canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
 window.addEventListener('resize', resize); resize();
@@ -268,6 +279,17 @@ function traceCell(context, x, y, r, spiky, rotation = 0) {
   }
   context.closePath();
 }
+function prepareRenderState() {
+  if (renderState === state) return;
+  renderState = state; renderCells = []; foodGroups = colors.map(() => []);
+  const alive = new Set();
+  for (const player of state.players) for (const cell of player.cells) {
+    renderCells.push({ cell, player, r: Math.sqrt(cell.mass) * 4 }); alive.add(cell.id);
+  }
+  renderCells.sort((a, b) => a.cell.mass - b.cell.mass);
+  for (const item of state.food) foodGroups[item[4]]?.push(item);
+  for (const id of positions.keys()) if (!alive.has(id)) positions.delete(id);
+}
 let lastFrame = performance.now();
 function draw(now) {
   requestAnimationFrame(draw); const dt = Math.min(0.05, (now - lastFrame) / 1000); lastFrame = now;
@@ -275,6 +297,7 @@ function draw(now) {
   advanceTutorial(dt);
   ctx.fillStyle = '#101710'; ctx.fillRect(0, 0, width, height);
   if (!state) { ctx.fillStyle = '#a6bc98'; ctx.font = '13px system-ui'; ctx.textAlign = 'center'; ctx.fillText('Verbindung wird hergestellt …', width / 2, height / 2); return; }
+  prepareRenderState();
   const me = state.players.find(p => p.id === playerId), center = centerOf(me?.cells || []);
   if (center) {
     const zoom = Math.max(0.28, Math.min(tutorial && width < 760 ? 0.8 : 1, 1 / Math.pow(Math.max(center.mass, 64) / 64, 0.22)));
@@ -283,7 +306,6 @@ function draw(now) {
   }
   ctx.save(); ctx.translate(width / 2, height / 2); ctx.scale(camera.zoom, camera.zoom); ctx.translate(-camera.x, -camera.y);
   const left = camera.x - width / (2 * camera.zoom), top = camera.y - height / (2 * camera.zoom), right = left + width / camera.zoom, bottom = top + height / camera.zoom;
-  const arenaColor = getComputedStyle(document.documentElement).getPropertyValue('--arena').trim();
   ctx.fillStyle = '#182017'; ctx.fillRect(0, 0, state.size, state.size);
   ctx.strokeStyle = arenaColor + '16'; ctx.lineWidth = 1 / camera.zoom; ctx.beginPath();
   for (let x = Math.max(0, Math.floor(left / 60) * 60); x < Math.min(right, state.size); x += 60) { ctx.moveTo(x, Math.max(0, top)); ctx.lineTo(x, Math.min(bottom, state.size)); }
@@ -292,8 +314,8 @@ function draw(now) {
   // Futter farbweise bündeln statt pro Punkt einen teuren Schatten zu zeichnen.
   colors.forEach((hex, colorIndex) => {
     ctx.fillStyle = hex; ctx.beginPath();
-    for (const [, x, y, mass, c] of state.food) {
-      if (c !== colorIndex || x < left - 10 || x > right + 10 || y < top - 10 || y > bottom + 10) continue;
+    for (const [, x, y, mass] of foodGroups[colorIndex]) {
+      if (x < left - 10 || x > right + 10 || y < top - 10 || y > bottom + 10) continue;
       const r = mass > 2 ? 8 : 3.8; ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2);
     }
     ctx.fill();
@@ -305,36 +327,39 @@ function draw(now) {
     ctx.font = '11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#d4ffb4';
     ctx.fillText('Ziel', marker.x, marker.y - 45);
   }
-  const aliveIds = new Set();
-  const cells = state.players.flatMap(player => player.cells.map(cell => ({ ...cell, player }))).sort((a, b) => a.mass - b.mass);
-  for (const cell of cells) {
-    const spiky = cell.player.botKind === 'magnet';
-    const r = Math.sqrt(cell.mass) * 4, hex = spiky ? MAGNET_COLOR : colors[cell.player.color]; aliveIds.add(cell.id);
+  const smooth = 1 - Math.exp(-15 * dt), protectionAlpha = 0.72 + Math.sin(now / 180) * 0.12;
+  for (const { cell, player, r } of renderCells) {
+    const spiky = player.botKind === 'magnet', hex = spiky ? MAGNET_COLOR : colors[player.color];
     const position = positions.get(cell.id) || { x: cell.x, y: cell.y, r };
-    const smooth = 1 - Math.exp(-15 * dt); position.x += (cell.x - position.x) * smooth; position.y += (cell.y - position.y) * smooth; position.r += (r - position.r) * smooth; positions.set(cell.id, position);
-    const hasMagnet = cell.player.magnetRemaining > 0;
+    position.x += (cell.x - position.x) * smooth; position.y += (cell.y - position.y) * smooth; position.r += (r - position.r) * smooth; positions.set(cell.id, position);
+    const hasMagnet = player.magnetRemaining > 0;
     const visibleRadius = position.r + (hasMagnet ? MAGNET_RANGE : spiky ? r * 0.15 : 0);
     if (position.x + visibleRadius < left || position.x - visibleRadius > right || position.y + visibleRadius < top || position.y - visibleRadius > bottom) continue;
-    const own = cell.player.id === playerId;
+    const own = player.id === playerId;
     if (hasMagnet) {
       const reach = position.r + MAGNET_RANGE;
-      const glow = ctx.createRadialGradient(position.x, position.y, position.r, position.x, position.y, reach);
-      glow.addColorStop(0, MAGNET_COLOR + '22'); glow.addColorStop(1, MAGNET_COLOR + '03');
-      ctx.beginPath(); ctx.arc(position.x, position.y, reach, 0, Math.PI * 2); ctx.fillStyle = glow; ctx.fill();
+      // Flache Aura statt neuer grosser Radialverläufe pro Teilzelle und Frame.
+      ctx.beginPath(); ctx.arc(position.x, position.y, reach, 0, Math.PI * 2); ctx.fillStyle = MAGNET_COLOR + '08'; ctx.fill();
       ctx.strokeStyle = MAGNET_COLOR + (own ? '88' : '44'); ctx.lineWidth = 1.5 / camera.zoom;
       ctx.setLineDash([8, 12]); ctx.lineDashOffset = -now / 100; ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
     }
-    if (cell.player.dashing) { ctx.beginPath(); ctx.moveTo(position.x, position.y); ctx.lineTo(position.x - (cell.x - position.x) * 3, position.y - (cell.y - position.y) * 3); ctx.lineWidth = position.r * 1.5; ctx.strokeStyle = hex + '55'; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt'; }
-    ctx.globalAlpha = cell.player.protected ? 0.72 + Math.sin(now / 180) * 0.12 : 1;
+    if (player.dashing) { ctx.beginPath(); ctx.moveTo(position.x, position.y); ctx.lineTo(position.x - (cell.x - position.x) * 3, position.y - (cell.y - position.y) * 3); ctx.lineWidth = position.r * 1.5; ctx.strokeStyle = hex + '55'; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt'; }
+    ctx.globalAlpha = player.protected ? protectionAlpha : 1;
     traceCell(ctx, position.x, position.y, position.r, spiky, now / 12000); ctx.fillStyle = hex; ctx.fill();
     ctx.strokeStyle = spiky || hasMagnet ? '#d6fcff' : own ? '#edfddad0' : '#10181035'; ctx.lineWidth = own || spiky ? 3 / camera.zoom : 4; ctx.stroke();
-    if (cell.player.protected) { ctx.beginPath(); ctx.setLineDash([6, 5]); ctx.arc(position.x, position.y, position.r + 7, 0, Math.PI * 2); ctx.lineWidth = 1.3 / camera.zoom; ctx.strokeStyle = hex; ctx.stroke(); ctx.setLineDash([]); }
-    ctx.globalAlpha = 1; ctx.fillStyle = '#182514'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = `600 ${Math.max(11, Math.min(25, r * 0.32))}px system-ui`; ctx.fillText(cell.player.name, position.x, position.y - r * 0.08, r * 1.6);
-    if (r > 24 || spiky) { ctx.globalAlpha = 0.6; ctx.font = `${Math.max(8, r * 0.17)}px system-ui`; ctx.fillText(spiky ? 'BOT · 30 s' : cell.player.bot ? 'BOT' : Math.round(cell.mass), position.x, position.y + r * 0.32, r * 1.7); ctx.globalAlpha = 1; }
+    if (player.protected) { ctx.beginPath(); ctx.setLineDash([6, 5]); ctx.arc(position.x, position.y, position.r + 7, 0, Math.PI * 2); ctx.lineWidth = 1.3 / camera.zoom; ctx.strokeStyle = hex; ctx.stroke(); ctx.setLineDash([]); }
+    ctx.globalAlpha = 1;
+    if (r * camera.zoom >= 10) {
+      ctx.fillStyle = '#182514'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = `600 ${Math.max(11, Math.min(25, r * 0.32))}px system-ui`; ctx.fillText(player.name, position.x, position.y - r * 0.08, r * 1.6);
+      if (r > 24 || spiky) { ctx.globalAlpha = 0.6; ctx.font = `${Math.max(8, r * 0.17)}px system-ui`; ctx.fillText(spiky ? 'BOT · 30 s' : player.bot ? 'BOT' : Math.round(cell.mass), position.x, position.y + r * 0.32, r * 1.7); ctx.globalAlpha = 1; }
+    }
   }
-  for (const id of positions.keys()) if (!aliveIds.has(id)) positions.delete(id);
   ctx.restore();
+  if (now - lastMiniAt >= 100) { lastMiniAt = now; drawMinimap(left, top, right, bottom); }
+  if (!tutorial && performance.now() - lastStateAt > 4000 && phase === 'playing') migrate('Der Arena-Server antwortet nicht mehr.');
+}
+function drawMinimap(left, top, right, bottom) {
   mini.clearRect(0, 0, 150, 150); mini.fillStyle = '#263322'; mini.fillRect(0, 0, 150, 150);
   for (const player of state.players) for (const cell of player.cells) {
     const spiky = player.botKind === 'magnet';
@@ -342,7 +367,6 @@ function draw(now) {
     traceCell(mini, cell.x / state.size * 150, cell.y / state.size * 150, player.id === playerId || spiky ? 4 : 2, spiky); mini.fill();
   }
   mini.strokeStyle = '#b5ed7244'; mini.lineWidth = 1; mini.strokeRect(Math.max(0, left) / state.size * 150, Math.max(0, top) / state.size * 150, (Math.min(state.size, right) - Math.max(0, left)) / state.size * 150, (Math.min(state.size, bottom) - Math.max(0, top)) / state.size * 150);
-  if (!tutorial && performance.now() - lastStateAt > 4000 && phase === 'playing') migrate('Der Arena-Server antwortet nicht mehr.');
 }
 setPhase('lobby'); renderColors(); requestAnimationFrame(draw);
 json('/api/config').then(config => { document.title = config.title + ' · Multiplayer'; document.querySelectorAll('[data-title]').forEach(el => el.textContent = config.title); colors = config.colors; demoEnabled = config.demoControls; $('demo-controls').hidden = !demoEnabled || Boolean(tutorial); renderColors(); }).catch(error => $('lobby-error').textContent = error.message);

@@ -140,10 +140,39 @@ Geprüft werden zwei echte Browser-Spieler, Bewegung, Teilung, Bots, getrennte A
 
 Weitere Tests: Spielregeln, Magnet-Reichweite und -Ablauf, Erneuern statt Stapeln, Wirkung auf Teilzellen, überlappende Magnetfelder, Spezial-Bot-Respawn, Zurücksetzen beim Tod, Gateway-Synchronisation, Namensbereinigung, ungültige Eingaben, Spawn-Schutz, massenabhängige Teilung ohne feste Zellenobergrenze, Mindestmasse und Split-Cooldown, Arena-Isolation, HTTP-Endpunkte, WebSocket-Origin-Prüfung, Metadaten-Fallback und optionale AWS-Payloads. Node-20-Kompatibilität ist separat ausgeführt worden.
 
+## Performance und Lastmessung
+
+    npm run benchmark
+    npm run benchmark:browser
+
+Beide Befehle verwenden künstliche Last-Fixtures, keine echten Spielerrekorde und keine AWS-Aufrufe. Der erste misst Simulation und vollständige Snapshot-/JSON-Erzeugung separat. Der zweite nutzt eine eigene Headless-Chrome-Sitzung mit 1.024 Zellen, einmal ohne und einmal mit Magnet. Timing-Werte sind Diagnosewerte, keine fragilen automatischen Testgrenzen.
+
+Optimierungen ohne neue Zellenobergrenze:
+
+- Ein räumlicher Index sucht für Nahrung, Magnet und gegnerische Zellen nur nahe Kandidaten. Exakte Abstände, Spieler-/Zellreihenfolge, Wachstum innerhalb desselben Ticks und alle bisherigen Spielregeln bleiben erhalten.
+- Eigene Zellkollisionen verwerfen entfernte Paare früh; Radien und gemeinsame Dämpfungswerte werden wiederverwendet. Dicht überlappende eigene Zellgruppen können weiterhin aufwendig werden.
+- Der Browser sortiert Zellen und gruppiert Nahrung einmal pro Zustandsupdate statt pro Frame. Die Rangliste wird nur bei Änderungen neu aufgebaut; die eigene Platzierung wird ohne vollständiges Sortieren berechnet.
+- Die Minikarte wird mit 10 Hz aktualisiert. Unlesbar kleine Zellbeschriftungen entfallen; Magnetfelder verwenden eine einfache transparente Aura statt vieler neuer Radialverläufe. Reichweite und Wirkung ändern sich nicht.
+- Ohne verbundene Clients baut eine Arena keine Broadcast-Snapshots; ihre Simulation läuft weiterhin.
+
+Lokaler Vorher-/Nachher-Vergleich mit Node.js 22, gleicher Seed und gleichen Last-Fixtures; Median pro Simulationsschritt, ohne Snapshot-/Netzwerkkosten:
+
+| Szene | Vorher | Nachher |
+| --- | --- | --- |
+| 8 Spieler mit je einer Startzelle | 0,32 ms | 0,23 ms |
+| 8 Spieler mit je 64 Startzellen | 4,72 ms | 0,51 ms |
+| 24 Spieler mit je 128 Startzellen | 96,67 ms | 3,48 ms |
+| 100 normale Bots und 2 Spieler mit je 16 Startzellen | 1,21 ms | 0,51 ms |
+
+Im lokalen Browser-Benchmark liefen beide Versionen mit etwa 60 FPS. Die gemessene Browser-Task-CPU sank von rund 16–17 % auf 8–9 %. Zusätzlich wurden 1.800 vollständige Simulationsticks gegen die vorherige Version verglichen: Die Snapshots waren exakt identisch. Die automatischen Tests vergleichen die räumliche Suche in 200 Zufallswelten mit einer unabhängigen All-Pairs-Referenz und prüfen Bucket-Grenzen, Wachstum sowie Fressprioritäten.
+
+Diese Werte gelten nur für die lokalen Fixtures. Es werden weiterhin vollständige Zustände mit 15 Hz übertragen; langsames Netz, viele Verbindungen oder deutlich höhere Last können weiterhin ruckeln. Keine AWS-Kapazitätsgarantie und kein Test auf physischem Handy.
+
 ## Dateien
 
 - server.js: Start, Umgebungsvariablen, Signale.
 - public/simulation.mjs: gemeinsame reine Spielregeln für Multiplayer und Tutorial.
+- public/spatial-grid.mjs: räumliche Vorauswahl für Nahrung, Magnet und gegnerische Zellkollisionen.
 - server/engine.mjs: Export derselben Regeln für den Server.
 - public/tutorial.mjs: vollständig lokale Übungswelt und Aufgabenfortschritt.
 - server/app.mjs: HTTP, Socket.IO und Arena-Gateway.
@@ -151,6 +180,7 @@ Weitere Tests: Spielregeln, Magnet-Reichweite und -Ablauf, Erneuern statt Stapel
 - public/: HTML, CSS, Canvas-Client; direkt auslieferbar.
 - config/arenas.json: Titel und serverseitige Arena-Liste.
 - scripts/dev.mjs: lokaler Mehrprozess-Start.
+- scripts/benchmark*.mjs: reproduzierbare Simulations- und Browser-Lastmessungen.
 - tests/: automatisierte Tests.
 
 Die erweiterte Version mit Gateway, Arena-Auswahl, Teilung, Tests und optionalen AWS-Funktionen überschreitet die in der Mail als Wunsch genannten 600 Zeilen. Die Logik ist dafür in kleine lesbare Module getrennt, nicht zur Zeilenreduktion zusammengepresst.
