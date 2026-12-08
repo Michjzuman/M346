@@ -1,0 +1,119 @@
+variable "aws_region" {
+  description = "AWS-Region für alle Ressourcen."
+  type        = string
+  default     = "us-east-1"
+}
+
+variable "project_name" {
+  description = "Präfix für Ressourcennamen."
+  type        = string
+  default     = "cloud-arena"
+}
+
+variable "vpc_cidr" {
+  description = "CIDR-Block der VPC."
+  type        = string
+  default     = "10.20.0.0/16"
+}
+
+variable "az_count" {
+  description = "Anzahl Availability Zones (mindestens 2 für den ALB)."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.az_count >= 2 && var.az_count <= 4
+    error_message = "az_count muss zwischen 2 und 4 liegen."
+  }
+}
+
+# --- Anwendung ---------------------------------------------------------------
+
+variable "repo_url" {
+  description = "Git-Repository mit dem Spiel (muss öffentlich klonbar sein)."
+  type        = string
+  default     = "https://github.com/Michjzuman/M346.git"
+}
+
+variable "repo_branch" {
+  description = "Branch, Tag oder Commit, der deployt wird."
+  type        = string
+  default     = "master"
+}
+
+variable "node_version" {
+  description = "Node.js-Version (offizielles Binary von nodejs.org, >= 20)."
+  type        = string
+  default     = "22.12.0"
+}
+
+variable "game_title" {
+  description = "Anzeigename des Spiels (GAME_TITLE)."
+  type        = string
+  default     = "cloud-arena"
+}
+
+variable "bot_count" {
+  description = "Startbots pro Arena (BOT_COUNT, 0–200)."
+  type        = number
+  default     = 6
+}
+
+variable "max_players" {
+  description = "Maximale echte Spieler pro Arena (MAX_PLAYERS, 1–100)."
+  type        = number
+  default     = 40
+}
+
+variable "demo_controls" {
+  description = "Bot-Buttons/-API aktivieren (DEMO_CONTROLS). Nicht authentifiziert, nur für Demos (z. B. Scaling-Vorführung) einschalten."
+  type        = bool
+  default     = false
+}
+
+# --- Compute / Scaling -------------------------------------------------------
+
+variable "instance_type" {
+  description = "EC2-Instanztyp der Arena-Server (x86_64)."
+  type        = string
+  default     = "t3.micro"
+}
+
+variable "asg_min_size" {
+  type    = number
+  default = 1
+}
+
+variable "asg_desired_capacity" {
+  type    = number
+  default = 2
+}
+
+variable "asg_max_size" {
+  type    = number
+  default = 4
+}
+
+variable "cpu_target_percent" {
+  description = "Ziel-CPU-Auslastung (%) für Target-Tracking-Scaling."
+  type        = number
+  default     = 50
+}
+
+variable "lab_instance_profile_name" {
+  description = "Bestehendes Instance Profile verwenden statt eine IAM-Rolle anzulegen. Im AWS Academy Learner Lab: \"LabInstanceProfile\". Leer = eigene Rolle mit minimalen Rechten erstellen."
+  type        = string
+  default     = ""
+}
+
+variable "ssh_key_name" {
+  description = "Optionales EC2-Key-Pair für SSH. Leer = kein SSH (Zugriff über SSM Session Manager)."
+  type        = string
+  default     = ""
+}
+
+variable "ssh_allowed_cidr" {
+  description = "CIDR, von dem SSH erlaubt ist (nur wenn ssh_key_name gesetzt)."
+  type        = string
+  default     = "0.0.0.0/32"
+}

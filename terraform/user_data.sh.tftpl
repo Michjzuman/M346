@@ -1,0 +1,64 @@
+#!/bin/bash
+# Bootstrap einer Arena-Instanz (Amazon Linux 2023). Wird von Terraform gerendert.
+set -euxo pipefail
+exec > >(tee -a /var/log/cloud-arena-setup.log) 2>&1
+
+NODE_VERSION="${node_version}"
+APP_DIR=/opt/cloud-arena
+
+dnf install -y git tar xz
+
+# Node.js (offizielles Binary, unabhängig von den AL2023-Paketversionen)
+curl -fsSL "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz" -o /tmp/node.tar.xz
+mkdir -p /opt/node
+tar -xJf /tmp/node.tar.xz -C /opt/node --strip-components=1
+ln -sf /opt/node/bin/node /usr/local/bin/node
+ln -sf /opt/node/bin/npm /usr/local/bin/npm
+
+# Eigener Benutzer ohne Login für den Spielprozess
+id arena >/dev/null 2>&1 || useradd --system --home-dir "$APP_DIR" --shell /sbin/nologin arena
+
+rm -rf "$APP_DIR"
+git clone "${repo_url}" "$APP_DIR"
+git -C "$APP_DIR" checkout "${repo_branch}"
+cd "$APP_DIR/game"
+npm ci --omit=dev --no-audit --no-fund
+chown -R arena:arena "$APP_DIR"
+
+cat > /etc/cloud-arena.env <<ENV
+NODE_ENV=production
+MODE=standalone
+PORT=3000
+HOST=0.0.0.0
+GAME_TITLE=${game_title}
+BOT_COUNT=${bot_count}
+MAX_PLAYERS=${max_players}
+DEMO_CONTROLS=${demo_controls}
+ENABLE_METRICS=true
+HIGHSCORE_TABLE=${highscore_table}
+AWS_REGION=${aws_region}
+ENV
+
+cat > /etc/systemd/system/cloud-arena.service <<UNIT
+[Unit]
+Description=cloud-arena game server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=arena
+WorkingDirectory=$APP_DIR/game
+EnvironmentFile=/etc/cloud-arena.env
+ExecStart=/usr/local/bin/node server.js
+# SIGTERM -> Spiel meldet "draining" (Health Check 503) und schliesst Verbindungen geordnet.
+KillSignal=SIGTERM
+TimeoutStopSec=10
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now cloud-arena.service
