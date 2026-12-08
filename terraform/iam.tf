@@ -1,5 +1,6 @@
 # Instanzrolle mit minimalen Rechten (Least Privilege), so wie im Spiel-README beschrieben:
-# dynamodb:PutItem + dynamodb:Scan auf die Highscore-Tabelle, cloudwatch:PutMetricData.
+# dynamodb:PutItem + dynamodb:Scan auf die Highscore-Tabelle, cloudwatch:PutMetricData,
+# ec2:DescribeInstances für die Arena-Discovery des Web-Servers.
 # Im AWS Academy Learner Lab dürfen keine Rollen erstellt werden -> lab_instance_profile_name setzen.
 
 locals {
@@ -28,6 +29,12 @@ data "aws_iam_policy_document" "arena" {
     sid       = "Highscores"
     actions   = ["dynamodb:PutItem", "dynamodb:Scan"]
     resources = [aws_dynamodb_table.highscores.arn]
+  }
+
+  statement {
+    sid       = "ArenaDiscovery"
+    actions   = ["ec2:DescribeInstances"]
+    resources = ["*"]
   }
 
   statement {

@@ -69,7 +69,7 @@ function connectArena(arena) {
     if (socket !== connection) return;
     playerId = data.id; firstFrame = true; setPhase('playing'); $('overlay').hidden = true;
     const info = data.arena; document.documentElement.style.setProperty('--arena', info.color);
-    $('arena-label').textContent = `Arena ${info.colorName}`; $('instance-label').textContent = `Server ${info.instanceId} · ${info.availabilityZone}`;
+    $('arena-label').textContent = arena.name || `Arena ${info.colorName}`; $('instance-label').textContent = `Server ${info.instanceId} · ${info.availabilityZone}`;
   });
   connection.on('state', data => {
     if (socket !== connection || !playerId || phase === 'migrating') return;

@@ -36,7 +36,7 @@ variable "repo_url" {
 }
 
 variable "repo_branch" {
-  description = "Branch, Tag oder Commit, der deployt wird."
+  description = "Branch, Tag oder Commit-SHA, der deployt wird. Eine Commit-SHA macht Deployments reproduzierbar: neue SHA -> neues Launch Template -> neue ASG (Blue/Green)."
   type        = string
   default     = "master"
 }
@@ -85,8 +85,9 @@ variable "asg_min_size" {
 }
 
 variable "asg_desired_capacity" {
-  type    = number
-  default = 2
+  description = "Startanzahl Instanzen. 1 = zweite Instanz nur, wenn die CPU über cpu_target_percent steigt."
+  type        = number
+  default     = 1
 }
 
 variable "asg_max_size" {
@@ -101,9 +102,9 @@ variable "cpu_target_percent" {
 }
 
 variable "lab_instance_profile_name" {
-  description = "Bestehendes Instance Profile verwenden statt eine IAM-Rolle anzulegen. Im AWS Academy Learner Lab: \"LabInstanceProfile\". Leer = eigene Rolle mit minimalen Rechten erstellen."
+  description = "Bestehendes Instance Profile verwenden statt eine IAM-Rolle anzulegen. Standard: \"LabInstanceProfile\" (AWS Academy Learner Lab, dort ist iam:CreateRole verboten). Leer = eigene Rolle mit minimalen Rechten erstellen (normaler AWS-Account)."
   type        = string
-  default     = ""
+  default     = "LabInstanceProfile"
 }
 
 variable "ssh_key_name" {

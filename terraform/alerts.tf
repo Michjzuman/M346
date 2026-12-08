@@ -6,8 +6,9 @@
 # ---------------------------------------------------------------------------
 
 variable "alert_email" {
-  description = "E-Mail-Adresse, an die Alarme und Scaling-Meldungen gehen."
+  description = "E-Mail-Adresse, an die Alarme und Scaling-Meldungen gehen. Leer = kein E-Mail-Abo (Alarme laufen trotzdem)."
   type        = string
+  default     = ""
 }
 
 # SNS-Topic: der Verteiler für alle Meldungen.
@@ -18,6 +19,7 @@ resource "aws_sns_topic" "alerts" {
 # E-Mail-Abo auf das Topic. AWS schickt zuerst eine Bestätigungsmail,
 # erst nach dem Klick auf "Confirm subscription" kommen Meldungen an.
 resource "aws_sns_topic_subscription" "email" {
+  count     = var.alert_email == "" ? 0 : 1
   topic_arn = aws_sns_topic.alerts.arn
   protocol  = "email"
   endpoint  = var.alert_email

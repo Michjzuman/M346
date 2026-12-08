@@ -2,13 +2,56 @@ data "aws_ssm_parameter" "al2023" {
   name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
 }
 
-resource "aws_launch_template" "arena" {
-  name_prefix   = "${var.project_name}-arena-"
+# Zwei Rollen aus demselben Spielcode:
+# - web:   Webseite + Lobby + Socket.IO-Gateway hinter dem ALB. Findet die Arenas über ihren EC2-Tag.
+# - arena: reine Spielsimulation, nur vom Web-Server erreichbar, skaliert per ASG.
+locals {
+  arena_tag = { key = "Role", value = "arena" }
+
+  user_data_common = {
+    repo_url        = var.repo_url
+    repo_branch     = var.repo_branch
+    node_version    = var.node_version
+    aws_region      = var.aws_region
+    game_title      = var.game_title
+    bot_count       = var.bot_count
+    max_players     = var.max_players
+    demo_controls   = var.demo_controls
+    highscore_table = aws_dynamodb_table.highscores.name
+  }
+
+  roles = {
+    web = {
+      security_group = aws_security_group.web.id
+      user_data = templatefile("${path.module}/user_data.sh.tftpl", merge(local.user_data_common, {
+        mode      = "web"
+        extra_env = "ARENA_DISCOVERY=ec2\nARENA_DISCOVERY_TAG=${local.arena_tag.key}=${local.arena_tag.value}\nARENA_PORT=3000"
+      }))
+    }
+    arena = {
+      security_group = aws_security_group.arena.id
+      user_data = templatefile("${path.module}/user_data.sh.tftpl", merge(local.user_data_common, {
+        mode      = "arena"
+        extra_env = "ENABLE_METRICS=true"
+      }))
+    }
+  }
+}
+
+moved {
+  from = aws_launch_template.arena
+  to   = aws_launch_template.role["arena"]
+}
+
+resource "aws_launch_template" "role" {
+  for_each = local.roles
+
+  name_prefix   = "${var.project_name}-${each.key}-"
   image_id      = data.aws_ssm_parameter.al2023.value
   instance_type = var.instance_type
   key_name      = var.ssh_key_name == "" ? null : var.ssh_key_name
 
-  vpc_security_group_ids = [aws_security_group.arena.id]
+  vpc_security_group_ids = [each.value.security_group]
 
   iam_instance_profile {
     name = local.instance_profile_name
@@ -25,21 +68,45 @@ resource "aws_launch_template" "arena" {
     enabled = true
   }
 
-  user_data = base64encode(templatefile("${path.module}/user_data.sh.tftpl", {
-    repo_url        = var.repo_url
-    repo_branch     = var.repo_branch
-    node_version    = var.node_version
-    aws_region      = var.aws_region
-    game_title      = var.game_title
-    bot_count       = var.bot_count
-    max_players     = var.max_players
-    demo_controls   = var.demo_controls
-    highscore_table = aws_dynamodb_table.highscores.name
-  }))
+  user_data = base64encode(each.value.user_data)
 
-  tag_specifications {
-    resource_type = "instance"
-    tags          = { Name = "${var.project_name}-arena" }
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# Blue/Green-Deployment: Jede Launch-Template-Version bekommt eine neue ASG (Name enthält die Version).
+# create_before_destroy: Terraform startet die neue ASG, wartet auf ihre Instanzen und löscht
+# erst dann die alte. (Instance Refresh ist im AWS Academy Learner Lab per SCP verboten.)
+
+# Web-/Lobby-Server: genau eine Instanz hinter dem ALB. Fällt sie aus, ersetzt die ASG sie.
+resource "aws_autoscaling_group" "web" {
+  name_prefix               = "${var.project_name}-web-v${aws_launch_template.role["web"].latest_version}-"
+  vpc_zone_identifier       = aws_subnet.public[*].id
+  min_size                  = 1
+  desired_capacity          = 1
+  max_size                  = 1
+  target_group_arns         = [aws_lb_target_group.web.arn]
+  health_check_type         = "ELB"
+  health_check_grace_period = 300
+
+  launch_template {
+    id      = aws_launch_template.role["web"].id
+    version = aws_launch_template.role["web"].latest_version
+  }
+
+  wait_for_elb_capacity     = 1
+  wait_for_capacity_timeout = "15m"
+
+  tag {
+    key                 = "Name"
+    value               = "${var.project_name}-web"
+    propagate_at_launch = true
+  }
+  tag {
+    key                 = "Role"
+    value               = "web"
+    propagate_at_launch = true
   }
 
   lifecycle {
@@ -47,29 +114,23 @@ resource "aws_launch_template" "arena" {
   }
 }
 
+# Arena-Server: skalieren nach CPU. Nicht am ALB; der Web-Server findet sie über den Tag Role=arena.
 resource "aws_autoscaling_group" "arena" {
-  name                      = "${var.project_name}-asg"
+  name_prefix               = "${var.project_name}-asg-v${aws_launch_template.role["arena"].latest_version}-"
   vpc_zone_identifier       = aws_subnet.public[*].id
   min_size                  = var.asg_min_size
   desired_capacity          = var.asg_desired_capacity
   max_size                  = var.asg_max_size
-  target_group_arns         = [aws_lb_target_group.arena.arn]
-  health_check_type         = "ELB"
+  health_check_type         = "EC2"
   health_check_grace_period = 300
   default_instance_warmup   = 120
 
   launch_template {
-    id      = aws_launch_template.arena.id
-    version = aws_launch_template.arena.latest_version
+    id      = aws_launch_template.role["arena"].id
+    version = aws_launch_template.role["arena"].latest_version
   }
 
-  # Neue Launch-Template-Version (z. B. anderer Branch) -> rollierender Austausch.
-  instance_refresh {
-    strategy = "Rolling"
-    preferences {
-      min_healthy_percentage = 50
-    }
-  }
+  wait_for_capacity_timeout = "15m"
 
   enabled_metrics = ["GroupInServiceInstances", "GroupDesiredCapacity"]
 
@@ -77,6 +138,15 @@ resource "aws_autoscaling_group" "arena" {
     key                 = "Name"
     value               = "${var.project_name}-arena"
     propagate_at_launch = true
+  }
+  tag {
+    key                 = local.arena_tag.key
+    value               = local.arena_tag.value
+    propagate_at_launch = true
+  }
+
+  lifecycle {
+    create_before_destroy = true
   }
 }
 

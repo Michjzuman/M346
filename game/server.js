@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createGameServer } from './server/app.mjs';
+import { createEc2Discovery } from './server/services.mjs';
 
 try {
   const mode = process.argv.includes('--web') ? 'web' : process.argv.includes('--arena') ? 'arena' : (process.env.MODE || 'standalone');
@@ -12,7 +13,12 @@ try {
     if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${name}: Zahl zwischen ${min} und ${max} erwartet`);
     return value;
   };
+  // ARENA_DISCOVERY=ec2: Web-Prozess findet Arena-Instanzen über ihren EC2-Tag statt über arenas.json.
+  const discover = mode === 'web' && process.env.ARENA_DISCOVERY === 'ec2'
+    ? await createEc2Discovery({ region: process.env.AWS_REGION || 'us-east-1', tag: process.env.ARENA_DISCOVERY_TAG || 'Role=arena', port: integer('ARENA_PORT', 3000, 1, 65535) })
+    : undefined;
   const game = await createGameServer({
+    discover,
     mode, title: process.env.GAME_TITLE || config.title, arenaId: process.env.ARENA_ID || 'local',
     metadata: process.env.INSTANCE_ID ? { instanceId: process.env.INSTANCE_ID, availabilityZone: process.env.AVAILABILITY_ZONE || 'local' } : undefined,
     arenas: process.env.ARENAS_JSON ? JSON.parse(process.env.ARENAS_JSON) : config.arenas,
