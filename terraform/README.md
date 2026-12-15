@@ -76,6 +76,8 @@ terraform apply
 
 Danach `game_url` aus der Ausgabe öffnen. Bis die Instanzen gesund sind, dauert es etwa 2–4 Minuten (Node-Installation und `npm ci`).
 
+**Wichtig: Zugriff nur über `http://`, nicht `https://`.** Der ALB hat nur einen Listener auf Port 80; Port 443 ist nicht offen und eine HTTPS-Anfrage läuft ins Timeout (siehe «Bekannte Einschränkungen»). Die laufende Umgebung ist z. B. unter `http://cloud-arena-alb-1671617989.us-east-1.elb.amazonaws.com` erreichbar, Health Check unter `/health`.
+
 **AWS Academy Learner Lab (Standard):** Dort ist `iam:CreateRole` verboten. Deshalb nutzen die Instanzen standardmässig das vorhandene `LabInstanceProfile` (Rolle `LabRole`). In einem normalen AWS-Account `lab_instance_profile_name = ""` setzen; dann erstellt Terraform eine eigene Rolle mit minimalen Rechten (`iam.tf`).
 
 Abbauen (wichtig, damit keine Kosten entstehen):
