@@ -71,3 +71,44 @@ export async function createCloudServices({ enableMetrics = false, highscoreTabl
     close() { cloudwatch?.destroy?.(); dynamodb?.destroy?.(); },
   };
 }
+
+// Arena-Discovery für den Web-Prozess: findet laufende Arena-Instanzen über ihren EC2-Tag
+// (z. B. Role=arena) und liefert sie im Format von config/arenas.json.
+// Namen bleiben stabil: Jede Instanz behält ihre Nummer, solange sie läuft; freie Nummern
+// werden wiederverwendet. So heissen zwei Arenas nie gleich ("Arena 1", "Arena 2", ...).
+export async function createEc2Discovery({ region = 'us-east-1', tag = 'Role=arena', port = 3000, ec2 } = {}) {
+  const [tagKey, tagValue] = tag.split('=');
+  if (!tagKey || !tagValue) throw new Error('ARENA_DISCOVERY_TAG muss Key=Value sein');
+  const sdk = await import('@aws-sdk/client-ec2');
+  ec2 ||= new sdk.EC2Client({ region });
+  const numbers = new Map();
+  const discover = async () => {
+    const instances = [];
+    let NextToken;
+    do {
+      const response = await ec2.send(new sdk.DescribeInstancesCommand({
+        Filters: [{ Name: 'tag:' + tagKey, Values: [tagValue] }, { Name: 'instance-state-name', Values: ['running'] }], NextToken,
+      }));
+      for (const reservation of response.Reservations || []) for (const instance of reservation.Instances || []) {
+        if (instance.InstanceId && instance.PrivateIpAddress) instances.push(instance);
+      }
+      NextToken = response.NextToken;
+    } while (NextToken);
+    instances.sort((a, b) => new Date(a.LaunchTime || 0) - new Date(b.LaunchTime || 0) || a.InstanceId.localeCompare(b.InstanceId));
+    const running = new Set(instances.map(i => i.InstanceId));
+    for (const id of numbers.keys()) if (!running.has(id)) numbers.delete(id);
+    for (const instance of instances) {
+      if (numbers.has(instance.InstanceId)) continue;
+      const used = new Set(numbers.values());
+      let number = 1;
+      while (used.has(number)) number++;
+      numbers.set(instance.InstanceId, number);
+    }
+    return instances
+      .map(i => ({ id: i.InstanceId, name: 'Arena ' + numbers.get(i.InstanceId), endpoint: `http://${i.PrivateIpAddress}:${port}`, number: numbers.get(i.InstanceId) }))
+      .sort((a, b) => a.number - b.number)
+      .map(({ number, ...arena }) => arena);
+  };
+  discover.close = () => ec2?.destroy?.();
+  return discover;
+}

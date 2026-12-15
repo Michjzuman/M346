@@ -27,21 +27,21 @@ chown -R arena:arena "$APP_DIR"
 
 cat > /etc/cloud-arena.env <<ENV
 NODE_ENV=production
-MODE=standalone
+MODE=${mode}
 PORT=3000
 HOST=0.0.0.0
 GAME_TITLE=${game_title}
 BOT_COUNT=${bot_count}
 MAX_PLAYERS=${max_players}
 DEMO_CONTROLS=${demo_controls}
-ENABLE_METRICS=true
 HIGHSCORE_TABLE=${highscore_table}
 AWS_REGION=${aws_region}
+${extra_env}
 ENV
 
 cat > /etc/systemd/system/cloud-arena.service <<UNIT
 [Unit]
-Description=cloud-arena game server
+Description=cloud-arena game server (${mode})
 After=network-online.target
 Wants=network-online.target
 

@@ -40,12 +40,12 @@ resource "aws_cloudwatch_dashboard" "main" {
       {
         type = "metric", x = 12, y = 6, width = 12, height = 6
         properties = {
-          title  = "ALB: gesunde Ziele"
+          title  = "ALB: Web-Server gesund"
           region = var.aws_region
           stat   = "Minimum"
           period = 60
           metrics = [
-            ["AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", aws_lb_target_group.arena.arn_suffix, "LoadBalancer", aws_lb.main.arn_suffix],
+            ["AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", aws_lb_target_group.web.arn_suffix, "LoadBalancer", aws_lb.main.arn_suffix],
             [".", "UnHealthyHostCount", ".", ".", ".", "."],
           ]
         }
@@ -67,7 +67,7 @@ resource "aws_cloudwatch_dashboard" "main" {
 
 resource "aws_cloudwatch_metric_alarm" "unhealthy_hosts" {
   alarm_name          = "${var.project_name}-unhealthy-hosts"
-  alarm_description   = "Mindestens eine Arena besteht den Health Check nicht."
+  alarm_description   = "Der Web-/Lobby-Server besteht den Health Check des ALB nicht."
   namespace           = "AWS/ApplicationELB"
   metric_name         = "UnHealthyHostCount"
   statistic           = "Maximum"
@@ -82,7 +82,7 @@ resource "aws_cloudwatch_metric_alarm" "unhealthy_hosts" {
   ok_actions    = [aws_sns_topic.alerts.arn]
 
   dimensions = {
-    TargetGroup  = aws_lb_target_group.arena.arn_suffix
+    TargetGroup  = aws_lb_target_group.web.arn_suffix
     LoadBalancer = aws_lb.main.arn_suffix
   }
 }

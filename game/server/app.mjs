@@ -45,13 +45,25 @@ export async function createGameServer(options = {}) {
     } catch (error) { console.error('Rangliste:', error.message); res.status(503).json({ error: 'Rangliste vorübergehend nicht verfügbar' }); }
   });
 
-  const registry = (options.arenas || []).map(arena => {
-    if (!/^[a-zA-Z0-9_-]{1,40}$/.test(arena.id)) throw new Error('Ungültige Arena-ID');
-    const endpoint = new URL(arena.endpoint);
-    if (!['http:', 'https:'].includes(endpoint.protocol)) throw new Error('Arena benötigt HTTP(S)-Adresse');
-    return { ...arena, endpoint: endpoint.origin };
-  });
-  if (new Set(registry.map(a => a.id)).size !== registry.length) throw new Error('Arena-IDs müssen eindeutig sein');
+  const parseRegistry = list => {
+    const parsed = (list || []).map(arena => {
+      if (!/^[a-zA-Z0-9_-]{1,40}$/.test(arena.id)) throw new Error('Ungültige Arena-ID');
+      const endpoint = new URL(arena.endpoint);
+      if (!['http:', 'https:'].includes(endpoint.protocol)) throw new Error('Arena benötigt HTTP(S)-Adresse');
+      return { ...arena, endpoint: endpoint.origin };
+    });
+    if (new Set(parsed.map(a => a.id)).size !== parsed.length) throw new Error('Arena-IDs müssen eindeutig sein');
+    return parsed;
+  };
+  // Mit options.discover (z. B. EC2-Tags) wird die Arena-Liste laufend erneuert, damit neue
+  // ASG-Instanzen automatisch erscheinen und beendete verschwinden.
+  let registry = options.discover ? [] : parseRegistry(options.arenas);
+  const refreshRegistry = async () => {
+    try { registry = parseRegistry(await options.discover()); }
+    catch (error) { console.error('Arena-Discovery:', error.message); }
+  };
+  if (mode === 'web' && options.discover) await refreshRegistry();
+  const discoveryTimer = mode === 'web' && options.discover ? setInterval(refreshRegistry, options.discoveryInterval ?? 10000) : null;
   const getRemote = async (arena, path, method = 'GET') => {
     const response = await fetch(arena.endpoint + path, { method, signal: AbortSignal.timeout(1500) });
     if (!response.ok) throw new Error(`Arena antwortet mit HTTP ${response.status}`);
@@ -162,7 +174,7 @@ export async function createGameServer(options = {}) {
     drain() { draining = true; const data = { message: 'Diese Arena schliesst – du wirst in eine neue Arena verschoben' }; io.of('/').emit('shutdown', data); gatewayNamespace?.emit('shutdown', data); },
     async close() {
       if (closed) return; closed = true;
-      clearInterval(loop); clearInterval(metricTimer);
+      clearInterval(loop); clearInterval(metricTimer); clearInterval(discoveryTimer); options.discover?.close?.();
       for (const bridge of bridges) bridge.disconnect();
       cloud.close();
       await new Promise(resolve => io.close(resolve));

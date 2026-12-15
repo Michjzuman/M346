@@ -66,7 +66,7 @@ Für die ursprünglich gewünschte separate Webseiten-Instanz gibt es zusätzlic
 
 `start:arena` enthält nur die Spielsimulation und APIs, keine Webseite. `start:web` enthält Webseite, Arena-Liste und Socket.IO-Gateway, keine eigene Spielsimulation. Interne Arena-Adressen stehen nur serverseitig in `config/arenas.json` oder `ARENAS_JSON`. Der Browser braucht keinen direkten Zugriff auf private VPC-Adressen.
 
-`config/arenas.json` ist eine Anwendungs-Konfiguration, kein IaC. Später dort die privaten Arena-Adressen eintragen oder als `ARENAS_JSON` übergeben. Neue ASG-Instanzen werden nicht automatisch entdeckt. Dafür muss Person 2 später eine Registrierung/Discovery ergänzen. Ein ALB mit Sticky Sessions alleine ermöglicht keine gezielte Auswahl einer bestimmten Arena.
+`config/arenas.json` ist eine Anwendungs-Konfiguration, kein IaC. Später dort die privaten Arena-Adressen eintragen oder als `ARENAS_JSON` übergeben. Mit `ARENA_DISCOVERY=ec2` entdeckt der Web-Prozess neue ASG-Instanzen automatisch (EC2-Tag, Recht `ec2:DescribeInstances`) und benennt sie eindeutig „Arena 1“, „Arena 2“ … Eine Nummer bleibt, solange die Instanz läuft. Ein ALB mit Sticky Sessions alleine ermöglicht keine gezielte Auswahl einer bestimmten Arena.
 
 ## Umgebungsvariablen
 
@@ -78,6 +78,9 @@ Für die ursprünglich gewünschte separate Webseiten-Instanz gibt es zusätzlic
 | GAME_TITLE | cloud-arena | Anzeigename; Titel und Header werden daraus gesetzt |
 | ARENA_ID | local | Eindeutiger lokaler Bezeichner |
 | ARENAS_JSON | config/arenas.json | JSON-Array mit id, name, endpoint für den Web-Prozess |
+| ARENA_DISCOVERY | leer | `ec2`: Web-Prozess findet laufende Arena-Instanzen alle 10 s über ihren EC2-Tag; ersetzt ARENAS_JSON |
+| ARENA_DISCOVERY_TAG | Role=arena | Tag (Key=Value) der Arena-Instanzen |
+| ARENA_PORT | 3000 | Port der entdeckten Arenas |
 | BOT_COUNT | 6 | Normale Startbots pro Arena; 0–200, zusätzlich ein Magnet-Bot |
 | FOOD_COUNT | 900 | Nahrung pro Arena; 0–3000 |
 | MAX_PLAYERS | 40 | Verbundene echte Spieler pro Arena; 1–100, keine garantierte Kapazität |

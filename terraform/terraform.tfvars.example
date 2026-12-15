@@ -5,11 +5,12 @@ repo_branch = "master"
 
 instance_type        = "t3.micro"
 asg_min_size         = 1
-asg_desired_capacity = 2
+asg_desired_capacity = 1
 asg_max_size         = 4
 
-# AWS Academy Learner Lab: Rollen können nicht erstellt werden -> vorhandenes Profil nutzen.
-# lab_instance_profile_name = "LabInstanceProfile"
+# Standard ist "LabInstanceProfile" (AWS Academy Learner Lab, keine eigenen IAM-Rollen erlaubt).
+# In einem normalen AWS-Account leer lassen, dann wird eine eigene Least-Privilege-Rolle erstellt:
+# lab_instance_profile_name = ""
 
 # Für die Scaling-Demo (Bots per Button hinzufügen). Danach wieder ausschalten.
 # demo_controls = true
