@@ -110,6 +110,10 @@ terraform apply -replace=aws_autoscaling_group.web     # Web-/Lobby-Server neu s
 
 Erstellt eine neue ASG mit frischen Instanzen (Blue/Green, ohne Ausfall) und löscht danach die alte. Laufende Runden enden. Möglich, weil die ASG mit `name_prefix` benannt ist und so neben der alten existieren kann.
 
+## Manuelle Arenas
+
+In der Lobby startet **+ Neue Arena** eine zusätzliche Arena, höchstens `manual_arena_max` (5). **Leere entfernen** beendet eine manuelle Arena ohne Spieler. Beides braucht den `admin_key` aus `terraform.tfvars`, weil jede Arena eine eigene EC2-Instanz ist und Geld kostet. Das CPU-Scaling lässt manuelle Arenas in Ruhe; ein Deploy, der die Arenas ersetzt, beendet sie.
+
 ## Alarme per E-Mail
 
 1. In `terraform.tfvars` die Zeile `alert_email = "name@example.com"` ergänzen und `terraform apply` ausführen.

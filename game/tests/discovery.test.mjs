@@ -19,8 +19,8 @@ test('EC2-Discovery filtert nach Tag und vergibt eindeutige, stabile Arena-Namen
   const ec2 = fakeEc2(() => running);
   const discover = await createEc2Discovery({ tag: 'Role=arena', port: 3000, ec2 });
   assert.deepEqual(await discover(), [
-    { id: 'i-aaa', name: 'Arena 1', endpoint: 'http://10.0.0.1:3000' },
-    { id: 'i-bbb', name: 'Arena 2', endpoint: 'http://10.0.0.2:3000' },
+    { id: 'i-aaa', name: 'Arena 1', endpoint: 'http://10.0.0.1:3000', launchedAt: Date.UTC(2026, 0, 1, 0, 1) },
+    { id: 'i-bbb', name: 'Arena 2', endpoint: 'http://10.0.0.2:3000', launchedAt: Date.UTC(2026, 0, 1, 0, 2) },
   ]);
   assert.deepEqual(ec2.calls[0].Filters, [{ Name: 'tag:Role', Values: ['arena'] }, { Name: 'instance-state-name', Values: ['running'] }]);
   // Arena 1 fällt weg, eine neue kommt dazu: Arena 2 behält ihren Namen, die neue bekommt die freie 1.

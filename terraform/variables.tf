@@ -107,6 +107,17 @@ variable "asg_max_size" {
   default = 4
 }
 
+variable "manual_arena_max" {
+  description = "Höchstzahl Arenas, die per Knopf in der Lobby gestartet werden können (braucht admin_key). Das Learner Lab erlaubt nur wenige EC2-Instanzen gleichzeitig."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.manual_arena_max >= 0 && var.manual_arena_max <= 5
+    error_message = "manual_arena_max muss zwischen 0 und 5 liegen."
+  }
+}
+
 variable "cpu_target_percent" {
   description = "Ziel-CPU-Auslastung (%) für Target-Tracking-Scaling."
   type        = number

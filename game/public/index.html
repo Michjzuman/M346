@@ -28,6 +28,7 @@
           <div class="identity-row"><input id="nickname" name="nickname" maxlength="18" placeholder="Wie sollen wir dich nennen?" autocomplete="nickname" value="" aria-label="Dein Spielername"><div id="colors" class="colors" role="group" aria-label="Zellenfarbe"></div></div>
           <div class="field-heading arena-heading"><span>Wähle deine Arena</span><span>02 / SPIELFELD</span></div>
           <div id="arena-list" role="group" aria-label="Arena auswählen"><div class="loading-card">Verbindung zu den Arenas wird hergestellt …</div></div>
+          <div id="arena-admin" hidden><input id="lobby-key" type="password" autocomplete="off" placeholder="Admin-Schlüssel" aria-label="Admin-Schlüssel"><button type="button" id="create-arena">+ Neue Arena</button><button type="button" id="remove-arena">Leere entfernen</button></div>
           <button type="submit" id="play" class="primary" disabled><span>Arena betreten</span><span class="arrow">↗</span></button>
           <button type="button" id="tutorial-start" class="secondary">Lokales Tutorial</button>
           <p class="join-hint">Das Tutorial läuft ohne Arena-Verbindung im Browser.</p>

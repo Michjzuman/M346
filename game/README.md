@@ -81,6 +81,7 @@ Für die ursprünglich gewünschte separate Webseiten-Instanz gibt es zusätzlic
 | ARENAS_JSON | config/arenas.json | JSON-Array mit id, name, endpoint für den Web-Prozess |
 | ARENA_DISCOVERY | leer | `ec2`: Web-Prozess findet laufende Arena-Instanzen alle 10 s über ihren EC2-Tag; ersetzt ARENAS_JSON |
 | ARENA_DISCOVERY_TAG | Role=arena | Tag (Key=Value) der Arena-Instanzen |
+| MANUAL_ARENA_TAG | leer | Tag (Key=Value) der Auto Scaling Group, in der die Lobby per Knopf Arenas startet; braucht ADMIN_KEY |
 | ARENA_PORT | 3000 | Port der entdeckten Arenas |
 | BOT_COUNT | 6 | Normale Startbots pro Arena; 0–200, zusätzlich ein Magnet-Bot |
 | FOOD_COUNT | 900 | Nahrung pro Arena; 0–3000 |
@@ -105,6 +106,7 @@ Metadaten werden mit IMDSv2 gelesen: Token per PUT, danach Instance-ID und Avail
 - POST /api/bots?count=50: 1–100 Bots hinzufügen, höchstens 200 insgesamt.
 - DELETE /api/bots: alle Bots entfernen.
 - POST /api/arenas/:id/bots?count=50 und DELETE /api/arenas/:id/bots: dieselben Aktionen über den Web-Prozess.
+- POST /api/arenas: manuelle Arena starten. DELETE /api/arenas: eine leere manuelle Arena beenden. Nur im Web-Prozess mit MANUAL_ARENA_TAG und Header `x-admin-key`.
 - DELETE /api/players/:id (über den Web-Prozess: /api/arenas/:id/players/:playerId): einzelnen Bot oder Spieler entfernen. Braucht DEMO_CONTROLS; für echte Spieler zusätzlich den Header `x-admin-key`. Entfernte Spieler landen in der Lobby und können wieder beitreten.
 - GET /api/highscores: enabled=false ohne DynamoDB; sonst globale Top 10.
 
