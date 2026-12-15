@@ -14,3 +14,7 @@ asg_max_size         = 4
 
 # Für die Scaling-Demo (Bots per Button hinzufügen). Danach wieder ausschalten.
 # demo_controls = true
+
+# E-Mail für Alarme und Scaling-Meldungen. Leer = keine Mails.
+# Nach dem apply in der Mail von AWS auf "Confirm subscription" klicken.
+# alert_email = "name@example.com"

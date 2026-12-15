@@ -151,6 +151,9 @@ resource "aws_autoscaling_group" "arena" {
 
   lifecycle {
     create_before_destroy = true
+    # Die Anzahl Arenas bestimmt das Scaling; ein apply soll sie nicht zurücksetzen.
+    # asg_desired_capacity gilt darum nur als Startwert einer neuen ASG.
+    ignore_changes = [desired_capacity]
   }
 }
 

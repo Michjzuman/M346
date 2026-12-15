@@ -110,6 +110,17 @@ terraform apply -replace=aws_autoscaling_group.web     # Web-/Lobby-Server neu s
 
 Erstellt eine neue ASG mit frischen Instanzen (Blue/Green, ohne Ausfall) und löscht danach die alte. Laufende Runden enden. Möglich, weil die ASG mit `name_prefix` benannt ist und so neben der alten existieren kann.
 
+## Alarme per E-Mail
+
+1. In `terraform.tfvars` die Zeile `alert_email = "name@example.com"` ergänzen und `terraform apply` ausführen.
+2. In der Mail „Subscription Confirmation“ auf **Confirm subscription** klicken, sonst kommen keine Alarme an.
+
+Gemeldet werden: Arena gestartet/beendet/Start fehlgeschlagen, CPU über 70 % (`cpu-high`), maximale Anzahl Arenas erreicht (`capacity-max`) und Web-Server ungesund (`unhealthy-hosts`). Testen ohne echte Last (AWS CLI, z. B. in der CloudShell):
+
+```bash
+aws cloudwatch set-alarm-state --alarm-name cloud-arena-cpu-high --state-value ALARM --state-reason "Test"
+```
+
 ## Scaling vorführen
 
 1. `demo_controls = true` setzen und `terraform apply` ausführen. Die ASG tauscht die Instanzen dann aus.
@@ -131,4 +142,4 @@ Die Bot-API ist nicht authentifiziert. Nach der Demo `demo_controls` wieder auf 
 ## Bekannte Einschränkungen
 
 - Nur HTTP. Für HTTPS braucht es eine Domain und ein ACM-Zertifikat (Listener 443).
-- Der Terraform-State liegt lokal. Für Teamarbeit ein S3-Backend ergänzen.
+- Der Terraform-State liegt lokal, pro Person und Lab. Für die Präsentation alles in **einem** Lab und von **einem** Laptop aus aufbauen. Für Teamarbeit ein S3-Backend ergänzen.
