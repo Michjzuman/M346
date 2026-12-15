@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
 import { io as connect } from 'socket.io-client';
-import { createWorld, addPlayer, removePlayer, setInput, splitPlayer, ejectMass, dashPlayer, snapshot, COLORS } from './engine.mjs';
+import { createWorld, addPlayer, removePlayer, setInput, splitPlayer, ejectMass, dashPlayer, snapshot, randomBotName, COLORS } from './engine.mjs';
 import { arenaIdentity, createCloudServices, readMetadata } from './services.mjs';
 
 export async function createGameServer(options = {}) {
@@ -88,7 +88,7 @@ export async function createGameServer(options = {}) {
       const count = req.query.count === undefined ? 50 : Number(req.query.count);
       const current = stats().bots;
       if (!Number.isInteger(count) || count < 1 || count > 100 || current + count > 200) return res.status(400).json({ error: '1–100 Bots pro Aufruf, höchstens 200 pro Arena' });
-      for (let i = 0; i < count; i++) addPlayer(world, `demo-${++botSerial}`, 'Bot ' + botSerial, botSerial % COLORS.length, true);
+      for (let i = 0; i < count; i++) addPlayer(world, `demo-${++botSerial}`, randomBotName(world), botSerial % COLORS.length, true);
     }
     res.json(stats());
   };
