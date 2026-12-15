@@ -87,6 +87,7 @@ Für die ursprünglich gewünschte separate Webseiten-Instanz gibt es zusätzlic
 | MAX_PLAYERS | 40 | Verbundene echte Spieler pro Arena; 1–100, keine garantierte Kapazität |
 | NODE_ENV | nicht gesetzt | production schaltet Demo-Steuerung standardmässig aus |
 | DEMO_CONTROLS | lokal true, production false | Bot-Buttons und schreibende Bot-API aktivieren |
+| ADMIN_KEY | leer | Schlüssel zum Entfernen echter Spieler (nur a–z, A–Z, 0–9, _ und -); leer = nur Bots können entfernt werden |
 | ENABLE_METRICS | false | CloudWatch-Metrik alle 60 Sekunden aus Arena-Prozessen |
 | HIGHSCORE_TABLE | leer | Optionaler DynamoDB-Tabellenname |
 | AWS_REGION | us-east-1 | AWS-SDK-Region |
@@ -104,6 +105,7 @@ Metadaten werden mit IMDSv2 gelesen: Token per PUT, danach Instance-ID und Avail
 - POST /api/bots?count=50: 1–100 Bots hinzufügen, höchstens 200 insgesamt.
 - DELETE /api/bots: alle Bots entfernen.
 - POST /api/arenas/:id/bots?count=50 und DELETE /api/arenas/:id/bots: dieselben Aktionen über den Web-Prozess.
+- DELETE /api/players/:id (über den Web-Prozess: /api/arenas/:id/players/:playerId): einzelnen Bot oder Spieler entfernen. Braucht DEMO_CONTROLS; für echte Spieler zusätzlich den Header `x-admin-key`. Entfernte Spieler landen in der Lobby und können wieder beitreten.
 - GET /api/highscores: enabled=false ohne DynamoDB; sonst globale Top 10.
 
 Bot-Endpunkte sind Demo-Werkzeuge, keine authentifizierte Administration. Auf einem öffentlichen Server deaktivieren oder separat schützen. Bots führen tatsächliche Bewegung, Nahrungssuche und Kollisionsberechnung aus; es gibt keine künstliche Endlosschleife. Ob das für die gewählte EC2-Grösse einen CPU-Scaling-Schwellwert erreicht, muss Person 2 auf AWS messen. +50 Bots garantiert kein Scaling.

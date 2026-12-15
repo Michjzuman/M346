@@ -12,7 +12,7 @@ let tutorial = null, tutorialAccumulator = 0, localHudAt = 0, demoEnabled = fals
 let renderState = null, renderCells = [], foodGroups = [], lastMiniAt = 0, rankingKey = '', arenaColor = colors[0];
 function setArenaColor(value) { arenaColor = value; document.documentElement.style.setProperty('--arena', value); }
 const positions = new Map(), keys = new Set();
-function setPhase(value) { phase = value; document.body.dataset.phase = value; }
+function setPhase(value) { if (value === 'lobby' || value === 'connecting') $('manage').hidden = true; phase = value; document.body.dataset.phase = value; }
 function storage(key, value) { try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch {} }
 $('nickname').value = storage('player-name') || '';
 color = Math.max(0, Math.min(5, Number(storage('player-color')) || 0));
@@ -186,6 +186,40 @@ async function bots(method) {
   try { await json(url + (method === 'POST' ? '?count=50' : ''), { method }); toast(method === 'POST' ? '50 Bots sind der Arena beigetreten.' : 'Alle Bots wurden entfernt.'); }
   catch (error) { toast(error.message); }
 }
+// Liste aller Bots und Spieler. Zeilen bleiben bestehen, damit Klicks nicht ins Leere gehen.
+const manageRows = new Map();
+async function removeFromArena(player, button) {
+  const arena = arenas.find(a => a.id === selected);
+  const base = arena?.namespace === '/' ? '/api/players/' : '/api/arenas/' + encodeURIComponent(selected) + '/players/';
+  button.disabled = true;
+  try {
+    await json(base + encodeURIComponent(player.id), { method: 'DELETE', headers: player.bot ? {} : { 'x-admin-key': encodeURIComponent($('admin-key').value.trim()) } });
+    toast(`${player.name} wurde entfernt.`);
+  } catch (error) { toast(error.message); button.disabled = false; }
+}
+function renderManage() {
+  if ($('manage').hidden || !state || tutorial) return;
+  const ids = new Set(state.players.map(p => p.id));
+  for (const [id, row] of manageRows) if (!ids.has(id)) { row.item.remove(); manageRows.delete(id); }
+  // Echte Spieler zuerst, danach Bots.
+  for (const player of [...state.players].sort((a, b) => Number(a.bot) - Number(b.bot))) {
+    let row = manageRows.get(player.id);
+    if (!row) {
+      const item = document.createElement('li'), name = document.createElement('span'), mass = document.createElement('span'), button = document.createElement('button');
+      name.className = 'manage-name'; mass.className = 'manage-mass'; button.type = 'button'; button.textContent = 'Entfernen';
+      row = { item, name, mass, button }; manageRows.set(player.id, row);
+      item.append(name, mass);
+      if (player.id !== playerId) item.append(button);
+      if (player.bot) $('manage-list').append(item); else $('manage-list').prepend(item);
+    }
+    row.name.textContent = player.name + (player.id === playerId ? ' (du)' : player.bot ? ' · BOT' : '');
+    row.mass.textContent = player.mass; row.button.setAttribute('aria-label', player.name + ' entfernen');
+    row.button.onclick = () => { row.button.blur(); removeFromArena(player, row.button); };
+  }
+}
+$('manage-open').onclick = () => { $('manage-open').blur(); $('manage').hidden = !$('manage').hidden; renderManage(); };
+$('manage-close').onclick = () => { $('manage').hidden = true; };
+setInterval(renderManage, 500);
 $('add-bots').onclick = () => bots('POST'); $('remove-bots').onclick = () => bots('DELETE');
 
 function readInput() {

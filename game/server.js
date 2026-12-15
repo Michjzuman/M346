@@ -24,6 +24,7 @@ try {
     arenas: process.env.ARENAS_JSON ? JSON.parse(process.env.ARENAS_JSON) : config.arenas,
     botCount: integer('BOT_COUNT', 6, 0, 200), foodCount: integer('FOOD_COUNT', 900, 0, 3000), maxPlayers: integer('MAX_PLAYERS', 40, 1, 100),
     demoControls: process.env.DEMO_CONTROLS ? process.env.DEMO_CONTROLS === 'true' : process.env.NODE_ENV !== 'production',
+    adminKey: process.env.ADMIN_KEY || '',
     allowedOrigins: (process.env.ALLOWED_ORIGINS || '').split(',').filter(Boolean),
     cloud: { enableMetrics: process.env.ENABLE_METRICS === 'true' && mode !== 'web', highscoreTable: process.env.HIGHSCORE_TABLE || '', region: process.env.AWS_REGION || 'us-east-1' },
   });
