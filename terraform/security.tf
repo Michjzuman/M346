@@ -62,12 +62,11 @@ resource "aws_security_group" "arena" {
   vpc_id      = aws_vpc.main.id
 
   ingress {
-    description = "Spiel (HTTP + WebSocket) nur vom Web-Server"
-    from_port   = 3000
-    to_port     = 3000
-    protocol    = "tcp"
-    # Übergang: ALB bleibt erlaubt, bis der Web-Server übernommen hat (danach entfernen).
-    security_groups = [aws_security_group.web.id, aws_security_group.alb.id]
+    description     = "Spiel (HTTP + WebSocket) nur vom Web-Server"
+    from_port       = 3000
+    to_port         = 3000
+    protocol        = "tcp"
+    security_groups = [aws_security_group.web.id]
   }
 
   dynamic "ingress" {

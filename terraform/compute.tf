@@ -98,6 +98,10 @@ resource "aws_autoscaling_group" "web" {
   wait_for_elb_capacity     = 1
   wait_for_capacity_timeout = "15m"
 
+  # Der ALB prüft eine Target Group erst, wenn ein Listener sie benutzt. Ohne diese Reihenfolge
+  # würde wait_for_elb_capacity ewig auf gesunde Instanzen warten.
+  depends_on = [aws_lb_listener.http]
+
   tag {
     key                 = "Name"
     value               = "${var.project_name}-web"

@@ -40,7 +40,4 @@ resource "aws_lb_listener" "http" {
     type             = "forward"
     target_group_arn = aws_lb_target_group.web.arn
   }
-
-  # Erst umschalten, wenn der Web-Server in der neuen Target Group gesund ist (kein Ausfall).
-  depends_on = [aws_autoscaling_group.web]
 }
