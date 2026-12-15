@@ -24,15 +24,34 @@ function randomGenerator(seed) {
   };
 }
 
+// Bot-Namen: einzeln ("Mochi") oder kombiniert ("Turbo Mochi"), höchstens 18 Zeichen.
+const BOT_PREFIXES = ['Turbo', 'Mini', 'Mega', 'Captain', 'Lady', 'Sir', 'Dr.', 'Ninja', 'Cosmo', 'Neon', 'Retro', 'Hyper', 'Crazy', 'Lucky', 'Shadow', 'Cyber', 'Frosty', 'Funky', 'Sleepy', 'Hungry', 'Speedy', 'Sneaky', 'Royal', 'Wild'];
+const BOT_NAMES = ['Mochi', 'Kiwi', 'Orbit', 'Pixel', 'Nori', 'Pebble', 'Nova', 'Echo', 'Miso', 'Pico', 'Luma', 'Tofu', 'Waffle', 'Panda', 'Comet', 'Ramen', 'Bubbles', 'Cookie', 'Falcon', 'Gecko', 'Mango', 'Nacho', 'Otter', 'Pretzel', 'Quark', 'Rocket', 'Saturn', 'Taco', 'Vortex', 'Wasabi', 'Yeti', 'Zebra', 'Koala', 'Nugget', 'Pickle', 'Raptor', 'Biscuit', 'Cactus', 'Donut', 'Fuchs'];
+
+// Zufälliger Name, den gerade niemand in der Arena trägt. Eigener Zufallsgenerator, damit
+// Namen weder Startpunkte noch Nahrung beeinflussen.
+export function randomBotName(world) {
+  const used = new Set([...world.players.values()].map(player => player.name.toLowerCase()));
+  const pick = list => list[Math.floor(world.nameRandom() * list.length)];
+  let name;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    name = world.nameRandom() < 0.4 ? pick(BOT_NAMES) : `${pick(BOT_PREFIXES)} ${pick(BOT_NAMES)}`;
+    if (!used.has(name.toLowerCase())) return name;
+  }
+  let number = 2;
+  while (used.has(`${name} ${number}`.toLowerCase())) number++;
+  return `${name} ${number}`;
+}
+const randomBotColor = world => Math.floor(world.nameRandom() * COLORS.length);
+
 export function createWorld({ size = 4200, foodCount = 1200, botCount = 8, magnetBotCount = 1, seed = Date.now(), maxPlayers = 40 } = {}) {
   const world = {
     size, foodCount, maxPlayers, time: 0, serial: 0,
-    players: new Map(), food: new Map(), random: randomGenerator(seed),
+    players: new Map(), food: new Map(), random: randomGenerator(seed), nameRandom: randomGenerator(seed ^ 0x5bd1e995),
   };
   for (let i = 0; i < foodCount; i++) spawnFood(world);
-  const names = ['Mochi', 'Kiwi', 'Orbit', 'Pixel', 'Nori', 'Pebble', 'Nova', 'Echo', 'Miso', 'Pico', 'Luma', 'Tofu'];
   for (let i = 0; i < botCount; i++) {
-    const bot = addPlayer(world, `bot-${i}`, names[i % names.length], i % COLORS.length, true);
+    const bot = addPlayer(world, `bot-${i}`, randomBotName(world), randomBotColor(world), true);
     bot.cells[0].mass = 40 + world.random() * 100;
   }
   for (let i = 0; i < magnetBotCount; i++) addPlayer(world, `magnet-bot-${i}`, 'Magnet', 1, true, 'magnet');
@@ -265,7 +284,11 @@ export function step(world, dt) {
   world.time += dt;
   for (const player of world.players.values()) {
     if (!player.cells.length) {
-      if (player.bot && world.time > player.respawnAt) addPlayer(world, player.id, player.name, player.color, true, player.botKind);
+      if (player.bot && world.time > player.respawnAt) {
+        // Gefressene Bots kommen als neuer Gegner zurück; der Magnet-Bot bleibt erkennbar.
+        const magnet = player.botKind === 'magnet';
+        addPlayer(world, player.id, magnet ? player.name : randomBotName(world), magnet ? player.color : randomBotColor(world), true, player.botKind);
+      }
       continue;
     }
     if (player.bot) think(world, player);

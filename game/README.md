@@ -33,6 +33,7 @@ Für einen Handy-Test im gleichen WLAN die lokale IP des Rechners mit Port 3000 
 - Drei Sekunden Startschutz. Nach dem Tod sofort neu starten.
 - Escape / Verlassen: Spielmenü. Das ist keine Pause; zum tatsächlichen Verlassen „Zur Arena-Auswahl“ wählen.
 - Top 5, eigene Platzierung, Masse, Ping, Minikarte und Serverkennung werden angezeigt.
+- Bots erhalten zufällige, pro Arena eindeutige Namen und nach jedem Respawn einen neuen. Nur der Magnet-Bot heisst immer „Magnet“.
 - Bots sind in Rangliste und Spielerzahlen ausdrücklich als Bots gekennzeichnet.
 
 ## Magnet-Power-up
