@@ -34,10 +34,12 @@ GAME_TITLE=${game_title}
 BOT_COUNT=${bot_count}
 MAX_PLAYERS=${max_players}
 DEMO_CONTROLS=${demo_controls}
+ADMIN_KEY=${admin_key}
 HIGHSCORE_TABLE=${highscore_table}
 AWS_REGION=${aws_region}
 ${extra_env}
 ENV
+chmod 600 /etc/cloud-arena.env
 
 cat > /etc/systemd/system/cloud-arena.service <<UNIT
 [Unit]

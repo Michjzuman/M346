@@ -17,6 +17,7 @@ locals {
     bot_count       = var.bot_count
     max_players     = var.max_players
     demo_controls   = var.demo_controls
+    admin_key       = var.admin_key
     highscore_table = aws_dynamodb_table.highscores.name
   }
 

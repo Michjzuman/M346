@@ -18,3 +18,7 @@ asg_max_size         = 4
 # E-Mail für Alarme und Scaling-Meldungen. Leer = keine Mails.
 # Nach dem apply in der Mail von AWS auf "Confirm subscription" klicken.
 # alert_email = "name@example.com"
+
+# Schlüssel, um im Spiel echte Spieler zu entfernen (12–64 Zeichen: Buchstaben, Ziffern, _ und -).
+# Nicht committen. Leer = nur Bots können entfernt werden.
+# admin_key = ""

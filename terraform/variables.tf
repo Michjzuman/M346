@@ -71,6 +71,18 @@ variable "demo_controls" {
   default     = false
 }
 
+variable "admin_key" {
+  description = "Schlüssel zum Entfernen echter Spieler (ADMIN_KEY, braucht demo_controls). Leer = nur Bots können entfernt werden."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = var.admin_key == "" || can(regex("^[A-Za-z0-9_-]{12,64}$", var.admin_key))
+    error_message = "admin_key: 12–64 Zeichen, nur Buchstaben, Ziffern, _ und -."
+  }
+}
+
 # --- Compute / Scaling -------------------------------------------------------
 
 variable "instance_type" {

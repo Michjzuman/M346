@@ -572,6 +572,66 @@ kbd {
   padding: 9px;
   border-radius: 7px;
 }
+#manage {
+  position: absolute;
+  left: 22px;
+  bottom: 84px;
+  z-index: 5;
+  width: min(320px, calc(100% - 24px));
+  max-height: min(420px, calc(100% - 190px));
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: auto;
+}
+#manage[hidden],
+body.tutorial #manage {
+  display: none;
+}
+#manage input {
+  width: 100%;
+  padding: 9px;
+  font-size: 12px;
+  color: inherit;
+  background: #1c2719;
+  border: 1px solid #364331;
+  border-radius: 7px;
+}
+#manage ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+#manage li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  font-size: 12px;
+}
+.manage-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.manage-mass {
+  color: #a0b096;
+}
+#manage button {
+  padding: 6px 9px;
+  font-size: 11px;
+  color: #ffc9c9;
+  background: #4a2c2c;
+  border: 0;
+  border-radius: 7px;
+}
+#manage #manage-close {
+  color: inherit;
+  background: transparent;
+}
 #demo-controls button:hover {
   background: #33432c;
 }

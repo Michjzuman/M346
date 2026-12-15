@@ -1,5 +1,6 @@
 import express from 'express';
 import { createServer } from 'node:http';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
 import { io as connect } from 'socket.io-client';
@@ -100,6 +101,33 @@ export async function createGameServer(options = {}) {
     if (!arena) return res.sendStatus(404);
     try { res.json(await getRemote(arena, '/api/bots?count=' + encodeURIComponent(req.query.count ?? 50), req.method)); }
     catch { res.status(503).json({ error: 'Arena oder Demo-Steuerung nicht verfügbar' }); }
+  });
+
+  // Einzelne Bots oder Spieler entfernen. Bots: Demo-Steuerung genügt. Echte Spieler: zusätzlich
+  // Admin-Schlüssel, sonst könnte jeder Besucher andere aus dem Spiel werfen.
+  const digest = value => createHash('sha256').update(String(value)).digest();
+  const isAdmin = req => Boolean(options.adminKey) && timingSafeEqual(digest(req.get('x-admin-key') || ''), digest(options.adminKey));
+  app.delete('/api/players/:playerId', (req, res) => {
+    if (!demoControls || !world || draining) return res.status(403).json({ error: 'Demo-Steuerung deaktiviert' });
+    const player = world.players.get(req.params.playerId);
+    if (!player) return res.status(404).json({ error: 'Spieler ist nicht mehr in der Arena' });
+    if (!player.bot && !options.adminKey) return res.status(403).json({ error: 'Kein Admin-Schlüssel eingerichtet: nur Bots können entfernt werden' });
+    if (!player.bot && !isAdmin(req)) return res.status(401).json({ error: 'Admin-Schlüssel fehlt oder ist falsch' });
+    removePlayer(world, player.id);
+    const socket = io.of('/').sockets.get(player.id);
+    if (socket) { socket.emit('game-error', { message: 'Du wurdest aus der Arena entfernt.' }); socket.disconnect(true); }
+    res.json({ removed: player.name, bot: player.bot });
+  });
+  app.delete('/api/arenas/:id/players/:playerId', async (req, res) => {
+    if (!demoControls) return res.status(403).json({ error: 'Demo-Steuerung deaktiviert' });
+    const arena = registry.find(a => a.id === req.params.id);
+    if (!arena) return res.status(404).json({ error: 'Unbekannte Arena' });
+    try {
+      const response = await fetch(arena.endpoint + '/api/players/' + encodeURIComponent(req.params.playerId), {
+        method: 'DELETE', headers: { 'x-admin-key': req.get('x-admin-key') || '' }, signal: AbortSignal.timeout(1500),
+      });
+      res.status(response.status).json(await response.json());
+    } catch { res.status(503).json({ error: 'Arena nicht erreichbar' }); }
   });
 
   if (world) io.on('connection', socket => {
