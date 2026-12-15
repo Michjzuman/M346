@@ -74,12 +74,40 @@ export async function createGameServer(options = {}) {
     try {
       const remote = await getRemote(arena, '/api/stats');
       return { ...remote, id: arena.id, name: arena.name, online: !remote.draining, namespace: '/arena/' + arena.id };
-    } catch { return { id: arena.id, name: arena.name, online: false, players: 0, bots: 0, capacity: 40, color: '#63706c' }; }
+    } catch { return { id: arena.id, name: arena.name, online: false, starting: Date.now() - (arena.launchedAt || 0) < 300000, players: 0, bots: 0, capacity: 40, color: '#63706c' }; }
+  };
+  const digest = value => createHash('sha256').update(String(value)).digest();
+  const isAdmin = req => Boolean(options.adminKey) && timingSafeEqual(digest(req.get('x-admin-key') || ''), digest(options.adminKey));
+  // Arenas per Knopf starten: kostet Geld, darum nur mit Admin-Schlüssel.
+  const manager = mode === 'web' && options.adminKey ? options.arenaManager : null;
+  let manualCache = null, manualCacheAt = 0;
+  const manualStatus = async () => {
+    // Jede offene Lobby fragt alle 5 s; AWS wird trotzdem höchstens alle 5 s einmal gefragt.
+    if (Date.now() - manualCacheAt > 5000) {
+      manualCacheAt = Date.now();
+      try { manualCache = await manager.status(); } catch (error) { console.error('Manuelle Arenas:', error.message); manualCache = null; }
+    }
+    return manualCache;
+  };
+  const manageArenas = task => async (req, res) => {
+    if (!manager) return res.status(403).json({ error: 'Arenas können hier nicht manuell erstellt werden' });
+    if (!isAdmin(req)) return res.status(401).json({ error: 'Admin-Schlüssel fehlt oder ist falsch' });
+    try { manualCache = await task(); manualCacheAt = Date.now(); res.json({ manual: manualCache }); }
+    catch (error) {
+      if (!error.status) console.error('Manuelle Arenas:', error.message);
+      res.status(error.status || 503).json({ error: error.status ? error.message : 'AWS hat den Auftrag abgelehnt' });
+    }
   };
   app.get('/api/arenas', async (req, res) => {
     const arenas = mode === 'web' ? await Promise.all(registry.map(listArena)) : [{ ...stats(), name: 'Arena ' + identity.colorName, online: !draining, namespace: '/' }];
-    res.json({ arenas });
+    res.json({ arenas, ...(manager ? { manual: await manualStatus() } : {}) });
   });
+  app.post('/api/arenas', manageArenas(() => manager.create()));
+  // Entfernt eine manuelle Arena, in der niemand spielt.
+  app.delete('/api/arenas', manageArenas(async () => {
+    const arenas = await Promise.all(registry.map(listArena));
+    return manager.removeEmpty(arenas.filter(a => a.online && a.players === 0).map(a => a.id));
+  }));
 
   const botControl = (req, res) => {
     if (!demoControls || !world || draining) return res.status(403).json({ error: 'Demo-Steuerung deaktiviert' });
@@ -105,8 +133,6 @@ export async function createGameServer(options = {}) {
 
   // Einzelne Bots oder Spieler entfernen. Bots: Demo-Steuerung genügt. Echte Spieler: zusätzlich
   // Admin-Schlüssel, sonst könnte jeder Besucher andere aus dem Spiel werfen.
-  const digest = value => createHash('sha256').update(String(value)).digest();
-  const isAdmin = req => Boolean(options.adminKey) && timingSafeEqual(digest(req.get('x-admin-key') || ''), digest(options.adminKey));
   app.delete('/api/players/:playerId', (req, res) => {
     if (!demoControls || !world || draining) return res.status(403).json({ error: 'Demo-Steuerung deaktiviert' });
     const player = world.players.get(req.params.playerId);
@@ -202,7 +228,7 @@ export async function createGameServer(options = {}) {
     drain() { draining = true; const data = { message: 'Diese Arena schliesst – du wirst in eine neue Arena verschoben' }; io.of('/').emit('shutdown', data); gatewayNamespace?.emit('shutdown', data); },
     async close() {
       if (closed) return; closed = true;
-      clearInterval(loop); clearInterval(metricTimer); clearInterval(discoveryTimer); options.discover?.close?.();
+      clearInterval(loop); clearInterval(metricTimer); clearInterval(discoveryTimer); options.discover?.close?.(); options.arenaManager?.close?.();
       for (const bridge of bridges) bridge.disconnect();
       cloud.close();
       await new Promise(resolve => io.close(resolve));

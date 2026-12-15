@@ -244,6 +244,36 @@ input::placeholder {
   grid-template-columns: repeat(3, 1fr);
   gap: 9px;
 }
+#arena-admin {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+#arena-admin[hidden] {
+  display: none;
+}
+#arena-admin input {
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: 9px 11px;
+  font-size: 12px;
+  color: inherit;
+  background: #181e18;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+#arena-admin button {
+  padding: 9px 12px;
+  font-size: 12px;
+  color: inherit;
+  background: #181e18;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+#arena-admin button:disabled {
+  opacity: 0.45;
+}
 .arena-card {
   border: 1px solid var(--line);
   border-radius: 9px;

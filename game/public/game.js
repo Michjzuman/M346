@@ -38,8 +38,8 @@ function renderArenas() {
     button.innerHTML = '<span class="arena-card-top"><span class="status-dot"></span><span class="card-name"></span><span class="check">✓</span></span><span class="arena-occupancy"></span><span class="arena-meta"></span><span class="arena-bar"><i></i></span>';
     button.querySelector('.card-name').textContent = arena.name;
     button.querySelector('.arena-occupancy').append(document.createTextNode(arena.online ? String(arena.players).padStart(2, '0') : '—'));
-    const capacity = document.createElement('small'); capacity.textContent = arena.online ? ' / ' + arena.capacity : ' offline'; button.querySelector('.arena-occupancy').append(capacity);
-    button.querySelector('.arena-meta').textContent = arena.online ? `${arena.bots} Bots · ${arena.players >= arena.capacity ? 'Voll' : 'Beitreten'}` : 'Nicht erreichbar';
+    const capacity = document.createElement('small'); capacity.textContent = arena.online ? ' / ' + arena.capacity : arena.starting ? ' startet' : ' offline'; button.querySelector('.arena-occupancy').append(capacity);
+    button.querySelector('.arena-meta').textContent = arena.online ? `${arena.bots} Bots · ${arena.players >= arena.capacity ? 'Voll' : 'Beitreten'}` : arena.starting ? 'Gleich bereit …' : 'Nicht erreichbar';
     button.style.setProperty('--load', Math.max(2, arena.players / arena.capacity * 100) + '%');
     button.onclick = () => { selected = arena.id; renderArenas(); }; $('arena-list').append(button);
   }
@@ -48,7 +48,7 @@ function renderArenas() {
   $('server-status').textContent = `${arenas.filter(a => a.online).length} Arenas online`;
 }
 async function refreshArenas() {
-  const data = await json('/api/arenas'); arenas = data.arenas;
+  const data = await json('/api/arenas'); arenas = data.arenas; manual = data.manual || null; renderManual();
   if (phase === 'lobby') renderArenas();
   return arenas;
 }
@@ -193,7 +193,7 @@ async function removeFromArena(player, button) {
   const base = arena?.namespace === '/' ? '/api/players/' : '/api/arenas/' + encodeURIComponent(selected) + '/players/';
   button.disabled = true;
   try {
-    await json(base + encodeURIComponent(player.id), { method: 'DELETE', headers: player.bot ? {} : { 'x-admin-key': encodeURIComponent($('admin-key').value.trim()) } });
+    await json(base + encodeURIComponent(player.id), { method: 'DELETE', headers: player.bot ? {} : { 'x-admin-key': adminKey() } });
     toast(`${player.name} wurde entfernt.`);
   } catch (error) { toast(error.message); button.disabled = false; }
 }
@@ -217,6 +217,34 @@ function renderManage() {
     row.button.onclick = () => { row.button.blur(); removeFromArena(player, row.button); };
   }
 }
+// Admin-Schlüssel: ein Wert für Lobby und Spielerliste, nur bis der Tab geschlossen wird.
+const keyInputs = [$('admin-key'), $('lobby-key')];
+try { for (const input of keyInputs) input.value = sessionStorage.getItem('admin-key') || ''; } catch {}
+for (const input of keyInputs) input.addEventListener('input', () => {
+  for (const other of keyInputs) other.value = input.value;
+  try { sessionStorage.setItem('admin-key', input.value); } catch {}
+});
+function adminKey() { return encodeURIComponent($('lobby-key').value.trim()); }
+// Manuelle Arenas in der Lobby. manual fehlt, wenn der Server das nicht anbietet.
+let manual = null, manualBusy = false;
+function renderManual() {
+  $('arena-admin').hidden = !manual;
+  if (!manual) return;
+  $('create-arena').textContent = `+ Neue Arena (${manual.count}/${manual.max})`;
+  $('create-arena').disabled = manualBusy || manual.count >= manual.max;
+  $('remove-arena').disabled = manualBusy || manual.count === 0;
+}
+async function changeArenas(method) {
+  if (manualBusy) return;
+  manualBusy = true; renderManual();
+  try {
+    manual = (await json('/api/arenas', { method, headers: { 'x-admin-key': adminKey() } })).manual;
+    toast(method === 'POST' ? 'Neue Arena wird gestartet. Das dauert etwa 1–2 Minuten.' : 'Eine leere Arena wird beendet.');
+  } catch (error) { toast(error.message); }
+  manualBusy = false; renderManual();
+}
+$('create-arena').onclick = () => changeArenas('POST'); $('remove-arena').onclick = () => changeArenas('DELETE');
+$('lobby-key').addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
 $('manage-open').onclick = () => { $('manage-open').blur(); $('manage').hidden = !$('manage').hidden; renderManage(); };
 $('manage-close').onclick = () => { $('manage').hidden = true; };
 setInterval(renderManage, 500);

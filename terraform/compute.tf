@@ -6,7 +6,8 @@ data "aws_ssm_parameter" "al2023" {
 # - web:   Webseite + Lobby + Socket.IO-Gateway hinter dem ALB. Findet die Arenas über ihren EC2-Tag.
 # - arena: reine Spielsimulation, nur vom Web-Server erreichbar, skaliert per ASG.
 locals {
-  arena_tag = { key = "Role", value = "arena" }
+  arena_tag  = { key = "Role", value = "arena" }
+  manual_tag = { key = "ArenaPool", value = "manual" }
 
   user_data_common = {
     repo_url        = var.repo_url
@@ -26,7 +27,7 @@ locals {
       security_group = aws_security_group.web.id
       user_data = templatefile("${path.module}/user_data.sh.tftpl", merge(local.user_data_common, {
         mode      = "web"
-        extra_env = "ARENA_DISCOVERY=ec2\nARENA_DISCOVERY_TAG=${local.arena_tag.key}=${local.arena_tag.value}\nARENA_PORT=3000"
+        extra_env = "ARENA_DISCOVERY=ec2\nARENA_DISCOVERY_TAG=${local.arena_tag.key}=${local.arena_tag.value}\nARENA_PORT=3000\nMANUAL_ARENA_TAG=${local.manual_tag.key}=${local.manual_tag.value}"
       }))
     }
     arena = {
@@ -155,6 +156,44 @@ resource "aws_autoscaling_group" "arena" {
     # Die Anzahl Arenas bestimmt das Scaling; ein apply soll sie nicht zurücksetzen.
     # asg_desired_capacity gilt darum nur als Startwert einer neuen ASG.
     ignore_changes = [desired_capacity]
+  }
+}
+
+# Manuelle Arenas: Der Knopf in der Lobby erhöht die Anzahl, max_size ist das Limit.
+# Ohne Scaling-Policy, damit das CPU-Scaling sie nicht beendet. Nach einem Deploy wieder 0.
+resource "aws_autoscaling_group" "manual" {
+  name_prefix               = "${var.project_name}-manual-v${aws_launch_template.role["arena"].latest_version}-"
+  vpc_zone_identifier       = aws_subnet.public[*].id
+  min_size                  = 0
+  desired_capacity          = 0
+  max_size                  = var.manual_arena_max
+  health_check_type         = "EC2"
+  health_check_grace_period = 300
+
+  launch_template {
+    id      = aws_launch_template.role["arena"].id
+    version = aws_launch_template.role["arena"].latest_version
+  }
+
+  tag {
+    key                 = "Name"
+    value               = "${var.project_name}-arena-manual"
+    propagate_at_launch = true
+  }
+  tag {
+    key                 = local.arena_tag.key
+    value               = local.arena_tag.value
+    propagate_at_launch = true
+  }
+  tag {
+    key                 = local.manual_tag.key
+    value               = local.manual_tag.value
+    propagate_at_launch = true
+  }
+
+  lifecycle {
+    create_before_destroy = true
+    ignore_changes        = [desired_capacity]
   }
 }
 

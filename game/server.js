@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createGameServer } from './server/app.mjs';
-import { createEc2Discovery } from './server/services.mjs';
+import { createArenaManager, createEc2Discovery } from './server/services.mjs';
 
 try {
   const mode = process.argv.includes('--web') ? 'web' : process.argv.includes('--arena') ? 'arena' : (process.env.MODE || 'standalone');
@@ -17,8 +17,12 @@ try {
   const discover = mode === 'web' && process.env.ARENA_DISCOVERY === 'ec2'
     ? await createEc2Discovery({ region: process.env.AWS_REGION || 'us-east-1', tag: process.env.ARENA_DISCOVERY_TAG || 'Role=arena', port: integer('ARENA_PORT', 3000, 1, 65535) })
     : undefined;
+  // MANUAL_ARENA_TAG: Lobby darf in dieser Auto Scaling Group Arenas starten und entfernen.
+  const arenaManager = mode === 'web' && process.env.MANUAL_ARENA_TAG
+    ? await createArenaManager({ region: process.env.AWS_REGION || 'us-east-1', tag: process.env.MANUAL_ARENA_TAG })
+    : undefined;
   const game = await createGameServer({
-    discover,
+    discover, arenaManager,
     mode, title: process.env.GAME_TITLE || config.title, arenaId: process.env.ARENA_ID || 'local',
     metadata: process.env.INSTANCE_ID ? { instanceId: process.env.INSTANCE_ID, availabilityZone: process.env.AVAILABILITY_ZONE || 'local' } : undefined,
     arenas: process.env.ARENAS_JSON ? JSON.parse(process.env.ARENAS_JSON) : config.arenas,

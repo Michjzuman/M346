@@ -37,6 +37,24 @@ data "aws_iam_policy_document" "arena" {
     resources = ["*"]
   }
 
+  # Manuelle Arenas: Lobby startet und beendet Instanzen nur in der Gruppe mit diesem Tag.
+  statement {
+    sid       = "ManualArenasRead"
+    actions   = ["autoscaling:DescribeAutoScalingGroups"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "ManualArenasChange"
+    actions   = ["autoscaling:SetDesiredCapacity", "autoscaling:TerminateInstanceInAutoScalingGroup"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "autoscaling:ResourceTag/${local.manual_tag.key}"
+      values   = [local.manual_tag.value]
+    }
+  }
+
   statement {
     sid       = "PlayersMetric"
     actions   = ["cloudwatch:PutMetricData"]

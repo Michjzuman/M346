@@ -9,7 +9,10 @@ await mkdir(out, { recursive: true });
 const metadata = { instanceId: 'local', availabilityZone: 'local' };
 const arena = await createGameServer({ mode: 'arena', metadata, foodCount: 100, botCount: 6, demoControls: true, adminKey: 'geheim-123456' });
 await arena.listen(0, '127.0.0.1');
-const web = await createGameServer({ mode: 'web', metadata, demoControls: true, arenas: [{ id: 'a', name: 'Arena 1', endpoint: `http://127.0.0.1:${arena.http.address().port}` }] });
+let manual = 4;
+const status = () => ({ count: manual, max: 5 });
+const arenaManager = { status: async () => status(), create: async () => { manual++; return status(); }, removeEmpty: async () => { manual--; return status(); } };
+const web = await createGameServer({ mode: 'web', metadata, demoControls: true, adminKey: 'geheim-123456', arenaManager, arenas: [{ id: 'a', name: 'Arena 1', endpoint: `http://127.0.0.1:${arena.http.address().port}` }] });
 await web.listen(0, '127.0.0.1');
 let browser;
 try {
@@ -47,6 +50,23 @@ try {
   await guest.locator('#manage-open').click();
   await guest.locator('#manage-list li').first().waitFor();
   await guest.screenshot({ path: new URL('manage-mobile.png', out).pathname });
+  const lobby = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  lobby.on('pageerror', error => errors.push(error.message));
+  await lobby.goto(`http://127.0.0.1:${web.http.address().port}`);
+  const create = lobby.locator('#create-arena');
+  await create.waitFor(); assert.equal(await create.textContent(), '+ Neue Arena (4/5)');
+  await create.click();
+  await lobby.waitForFunction(() => document.querySelector('#toast').textContent.includes('Admin-Schlüssel'));
+  assert.equal(manual, 4);
+  await lobby.locator('#lobby-key').fill('geheim-123456'); await create.click();
+  await lobby.waitForFunction(() => document.querySelector('#create-arena').textContent.includes('(5/5)'));
+  assert.ok(await create.isDisabled(), 'Bei 5 von 5 gesperrt');
+  await lobby.screenshot({ path: new URL('lobby-manual.png', out).pathname, fullPage: true });
+  await lobby.locator('#remove-arena').click();
+  await lobby.waitForFunction(() => document.querySelector('#create-arena').textContent.includes('(4/5)'));
+  await lobby.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await lobby.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Kein Querscrollen auf dem Handy');
+  console.log('PASS: Arenas in der Lobby erstellen (Limit 5) und entfernen');
   assert.deepEqual(errors, []);
   console.log('PASS: Bots und Spieler einzeln entfernen (Desktop und Mobile)');
 } finally { await browser?.close(); await web.close(); await arena.close(); }

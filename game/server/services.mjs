@@ -105,10 +105,47 @@ export async function createEc2Discovery({ region = 'us-east-1', tag = 'Role=are
       numbers.set(instance.InstanceId, number);
     }
     return instances
-      .map(i => ({ id: i.InstanceId, name: 'Arena ' + numbers.get(i.InstanceId), endpoint: `http://${i.PrivateIpAddress}:${port}`, number: numbers.get(i.InstanceId) }))
+      .map(i => ({ id: i.InstanceId, name: 'Arena ' + numbers.get(i.InstanceId), endpoint: `http://${i.PrivateIpAddress}:${port}`, launchedAt: new Date(i.LaunchTime || 0).getTime(), number: numbers.get(i.InstanceId) }))
       .sort((a, b) => a.number - b.number)
       .map(({ number, ...arena }) => arena);
   };
   discover.close = () => ec2?.destroy?.();
   return discover;
+}
+
+// Manuelle Arenas: eigene Auto Scaling Group ohne Scaling-Policy. Ihr max_size ist das Limit.
+// Gefunden wird sie über ihren Tag; während eines Blue/Green-Deployments zählt die neueste.
+export async function createArenaManager({ region = 'us-east-1', tag = 'ArenaPool=manual', autoscaling } = {}) {
+  const [tagKey, tagValue] = tag.split('=');
+  if (!tagKey || !tagValue) throw new Error('MANUAL_ARENA_TAG muss Key=Value sein');
+  const sdk = await import('@aws-sdk/client-auto-scaling');
+  autoscaling ||= new sdk.AutoScalingClient({ region });
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  const group = async () => {
+    const { AutoScalingGroups = [] } = await autoscaling.send(new sdk.DescribeAutoScalingGroupsCommand({ Filters: [{ Name: 'tag:' + tagKey, Values: [tagValue] }] }));
+    const found = AutoScalingGroups.filter(g => !g.Status).sort((a, b) => new Date(b.CreatedTime) - new Date(a.CreatedTime))[0];
+    if (!found) throw fail(503, 'Keine Gruppe für manuelle Arenas gefunden');
+    return found;
+  };
+  // Aufträge nacheinander ausführen: Zwei schnelle Klicks sollen zwei Arenas ergeben, nicht eine.
+  let queue = Promise.resolve();
+  const exclusive = task => { const result = queue.then(task); queue = result.catch(() => {}); return result; };
+  return {
+    async status() { const g = await group(); return { count: g.DesiredCapacity, max: g.MaxSize }; },
+    create: () => exclusive(async () => {
+      const g = await group();
+      if (g.DesiredCapacity >= g.MaxSize) throw fail(409, `Höchstens ${g.MaxSize} manuelle Arenas möglich`);
+      await autoscaling.send(new sdk.SetDesiredCapacityCommand({ AutoScalingGroupName: g.AutoScalingGroupName, DesiredCapacity: g.DesiredCapacity + 1, HonorCooldown: false }));
+      return { count: g.DesiredCapacity + 1, max: g.MaxSize };
+    }),
+    // emptyIds: Instanz-IDs der Arenas, in denen gerade niemand spielt.
+    removeEmpty: emptyIds => exclusive(async () => {
+      const g = await group();
+      const id = (g.Instances || []).filter(i => i.LifecycleState === 'InService').map(i => i.InstanceId).find(i => emptyIds.includes(i));
+      if (!id) throw fail(409, 'Keine leere manuelle Arena vorhanden');
+      await autoscaling.send(new sdk.TerminateInstanceInAutoScalingGroupCommand({ InstanceId: id, ShouldDecrementDesiredCapacity: true }));
+      return { count: g.DesiredCapacity - 1, max: g.MaxSize };
+    }),
+    close() { autoscaling.destroy?.(); },
+  };
 }
